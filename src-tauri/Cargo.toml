@@ -1,7 +1,7 @@
 [package]
 name = "anothermd"
 version = "0.1.0"
-description = "Typora-style markdown editor"
+description = "A Markdown editor that formats as you type."
 authors = ["LNegus"]
 license = "GPL-3.0-or-later"
 edition = "2024"

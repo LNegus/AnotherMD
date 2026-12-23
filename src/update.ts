@@ -20,7 +20,7 @@
 //   week, when it starts, and that nothing installs without the user's
 //   OK, with Check automatically and Don't check, neither chosen in
 //   advance. What a check sends is said in Settings, under the switch,
-//   and in the README's Privacy section. Where the quiet check comes, as
+//   and in docs/PRIVACY.md. Where the quiet check comes, as
 //   the app starts (below), and never while another question is asked
 //   (DocumentController.ask() asks one at a time), beside one of Rust's
 //   own dialogs or in the middle of an action that may show one

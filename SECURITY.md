@@ -22,8 +22,8 @@ AnotherMD opens Markdown files from anywhere, so it treats every document as unt
 - reach the app's Rust commands in a way the app didn't mean;
 - lose or overwrite a document's text without asking.
 
-[CONTRIBUTING.md](CONTRIBUTING.md#security-design) describes how the app is built to prevent each of these. A crash or a hang on a strange document is worth reporting too, but in an ordinary issue, unless it loses text or files.
+[docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md) describes how the app is built to prevent each of these. A crash or a hang on a strange document is worth reporting too, but in an ordinary issue, unless it loses text or files.
 
 ## The installer
 
-The installer isn't code-signed yet, so Windows may warn about it. The [README](README.md#if-smartscreen-or-defender-warns) explains why, and how to check that a download is the release's own file by its SHA-256. If a file's SHA-256 doesn't match the one the release page shows beside it, don't run it, and please report that privately, as above.
+The installer isn't code-signed yet, so Windows may warn about it. [docs/INSTALLING.md](docs/INSTALLING.md#if-smartscreen-or-defender-warns) explains why, and how to check that a download is the release's own file by its SHA-256. If a file's SHA-256 doesn't match the one the release page shows beside it, don't run it, and please report that privately, as above.
