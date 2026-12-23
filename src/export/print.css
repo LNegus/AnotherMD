@@ -1,0 +1,44 @@
+/*
+ * The print view (src/export/print.ts): an element of its
+ * own in <body>, beside the app, holding the export of one tab's text for
+ * the webview to print. On screen it never shows. In print, while there is
+ * one, only it shows.
+ *
+ * What is inside it is styled by the export's own stylesheet, in its
+ * shadow root (print.ts). These rules are the page's: which of the two,
+ * the app or the print view, is drawn.
+ */
+.md-print-view {
+  display: none;
+}
+
+@media print {
+  /* The view, as a block the pages are laid out from. */
+  body > .md-print-view {
+    display: block;
+  }
+
+  /*
+   * Everything else in the page goes: the app, and anything a browser or
+   * a tool put beside it.
+   */
+  body:has(> .md-print-view) > :not(.md-print-view) {
+    display: none !important;
+  }
+
+  /*
+   * Paper is white, whatever the app's theme: the page takes no colour
+   * from it, and what the browser draws itself is drawn light. Around the
+   * view there is nothing: the page's margins are the paper's (`@page`).
+   */
+  :root:has(> body > .md-print-view) {
+    color-scheme: light !important;
+    background: none !important;
+  }
+
+  body:has(> .md-print-view) {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+  }
+}

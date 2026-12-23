@@ -1,0 +1,11 @@
+# The corpus and the feature document are byte-exact inputs: the save
+# tests round-trip the corpus and compare raw bytes, and the e2e specs read
+# both. Git must not touch them:
+#   -text   never convert line endings on checkout or commit, so
+#           16-crlf.md keeps its CRLFs on every platform, Windows included.
+#   whitespace=-trailing-space
+#           trailing spaces are a CommonMark hard-break marker here, so
+#           `git diff --check` must not flag them and `git apply
+#           --whitespace=fix` must not strip them.
+bench/corpus/** -text whitespace=-trailing-space
+bench/feature.md -text whitespace=-trailing-space

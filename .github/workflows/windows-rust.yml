@@ -1,0 +1,94 @@
+# Clippy and the Rust tests on Windows, the app's main target. The app is
+# built and tested day to day on Linux (WSL), so this is the only place
+# Windows-only Rust code and tests run before a release. No installers, no
+# `tauri build` and no Node: those belong to the Release workflow.
+#
+# A Windows run is slow, and most changes touch nothing Windows-specific.
+# So it runs on a push to main that changes what it reads, and by hand
+# (workflow_dispatch) on any branch, such as one that changes file saving,
+# paths, the asset handler or platform cfg code. The job also caches its
+# dependency build, a newer push cancels the run it supersedes, and the
+# job has a time cap.
+name: Windows Rust
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src-tauri/**'
+      # Read by the Rust tests (include_str!). Anything else they or the
+      # build read from outside src-tauri belongs here too.
+      - 'e2e/image-sources.*'
+      # The save fixtures' round trips and the 5 MB test file.
+      - 'bench/corpus/**'
+      - 'bench/gen-large.mjs'
+      # Shipped beside the app (bundle.resources), so the build script
+      # copies them, and a test checks the notices against Cargo.lock.
+      - 'LICENSE'
+      - 'THIRD-PARTY-NOTICES.txt'
+      - '.github/workflows/windows-rust.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Clippy and tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # No debug info: much less to link and to cache on Windows. A failed
+      # assertion still names its file and line.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        # Fails a step at its first failing command. PowerShell would take
+        # the step's exit code from its last command only.
+        shell: bash
+    steps:
+      # Git for Windows checks text files out with CRLF line endings by
+      # default. The tests read files from the checkout, so keep the bytes
+      # the repository has, as WSL does.
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # dtolnay/rust-toolchain's only release is a moving v1 tag, so it is
+      # pinned by commit: v1 as of 2026-10-16.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: clippy
+
+      # Caches can only come from this branch or main, so a new branch
+      # starts from main's cache. A branch with main's Cargo.lock and
+      # toolchain restores main's cache exactly and saves nothing.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          # The dependency build is still good when a test fails, so keep
+          # it: the next push needn't rebuild everything.
+          cache-on-failure: true
+
+      # tauri::generate_context! needs build.frontendDist (../dist) to
+      # exist. The Rust tests don't use the frontend, so an empty folder
+      # will do.
+      - name: Empty frontend folder
+        run: mkdir -p dist
+
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked
+
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test --locked

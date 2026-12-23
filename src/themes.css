@@ -1,0 +1,501 @@
+/*
+ * The themes: every colour the app and the editor draw in, as
+ * custom properties, one set of values per theme. src/theme.ts sets
+ * `data-theme` on <html> (and public/theme.js before the first frame), which
+ * picks the set. src/index.css uses them for the app around the editor, and
+ * src/editor/theme.ts for the editor, live preview and code blocks' syntax
+ * colours included: custom properties inherit into the editor's shadow root.
+ *
+ * A new theme is one more block here, `:root[data-theme="its name"]`, with a
+ * value for every property below, and nothing else: no rule anywhere names a
+ * colour of its own. (src/theme.ts must also offer it, and say whether it is
+ * dark, which picks its highlight style.) Not from here: what the browser draws itself in the page's
+ * `color-scheme`, the radio buttons and the scrollbars.
+ *
+ * The `--md-syntax-` properties colour markdown's own marks on a line being
+ * edited, and code blocks. A light theme and a dark one give different ones:
+ * the editor has a highlight style for each (src/editor/theme.ts, "The
+ * highlight styles"), CodeMirror's default one for light themes and One
+ * Dark's for dark ones, and each block below has a value for every property
+ * its style reads. Where a style gives a kind of token no colour, as the
+ * light one gives headings, links and variable names none, there is no
+ * property for it.
+ *
+ * The values were what the two themes had before they were moved here:
+ * light was CodeMirror's base theme and default highlight style
+ * (@codemirror/view 6.43, @codemirror/language 6.13), and dark One Dark
+ * (@codemirror/theme-one-dark 6.1.3, MIT) on its darker background. Since
+ * then they have the look chosen on 2026-11-26: the window's and the
+ * editor's, below.
+ *
+ * The window's properties (everything but the editor's, `--anothermd-`,
+ * `--md-find-match-` and `--md-syntax-`) have the look chosen on 2026-11-26
+ * (Minimal, dividers and an underline on the tabs, and a frame shade on the
+ * tab strip and the bottom bar), wherever its colours reach WCAG AA, 4.5:1
+ * for text and 3:1 for an icon. The chrome is neutral, and the accent
+ * (Fluent 2's blue) marks only what has the focus, is chosen or is applied.
+ * In dark the layers above the editor (the frame, menus, dialogs) are
+ * lighter than it, not darker. Where the look's grey misses AA in light,
+ * the nearest grey that reaches it, on every background the window draws
+ * it on:
+ * - muted text (`--md-muted`, a tab's name, the bottom bar's text, a
+ *   menu's keys and folders): #6b6b6b for the look's #9a9a9a (2.6:1 on
+ *   the frame), as the editor's muted text is;
+ * - icons and the unsaved dot (`--md-icon`): #808080 for #9a9a9a.
+ * Dark's #a0a0a0 reaches both, and stays. What the look didn't give: a
+ * toolbar button or a tab under the pointer in light, #ededef, a step
+ * darker than the frame as dark's #353535 is a step lighter; and the
+ * outline of a menu, a dialog, a button or a field, #d1d1d4 and #4a4a4a,
+ * Fluent 2's stroke. e2e/windowLook.spec.ts checks the contrast of every
+ * pair of them the window draws.
+ *
+ * The title row, the menus and the tab strip have a later look (2026-12-07)
+ * instead, its values exactly, which all reach AA on what they're drawn on
+ * (`--md-frame-`, `--md-window-menu-` and `--md-tab-`);
+ * e2e/windowTop.spec.ts checks them.
+ *
+ * The editor's properties (`--anothermd-`, `--md-find-match-` and
+ * `--md-syntax-`) have that look's values wherever they reach WCAG AA's
+ * 4.5:1 for text. Where they don't, the nearest grey that does, on every
+ * background the editor draws that text on (the editor's, the caret's line,
+ * code's, and inline code on the caret's line, the darkest in light and the
+ * lightest in dark):
+ * - muted text and markdown's own marks in light: #6b6b6b, for the
+ *   look's #9a9a9a (2.8:1 on white) and #b9b9b9 (2.0:1);
+ * - markdown's own marks in dark: #9a9a9a, for the look's #6f6f6f (2.9:1
+ *   on code's background).
+ * Grey that isn't text (a task box's border, a quote's rule, a table's
+ * rules) keeps the look's value. The document's colours are the later
+ * look's (2026-12-07) where it differs: muted text, the caret's line, a
+ * quote's rule, a table's rules, a task box's border (3:1 on the caret's
+ * line, as WCAG 2.1's 1.4.11 asks of a control's edge) and a done one's
+ * tick. Its markdown marks (#8f8f8f and #7d7d7d) miss 4.5:1, so they keep
+ * the greys above. The syntax colours keep the two styles' hues; the few
+ * that missed 4.5:1 on code's background are darker in light (regexp, type
+ * and invalid) and lighter in dark (comment and One Dark's coral). Code's
+ * and the caret line's backgrounds are a wash of black or white that gives
+ * the look's colour over the editor's, so the selection, which CodeMirror
+ * draws below the text, shows through them. e2e/themeVariables.spec.ts
+ * checks the highlight styles draw every token as the two packages' styles
+ * did, but for the changes the new look made on purpose, and
+ * e2e/editorLook.spec.ts the contrast of every colour here that colours
+ * text.
+ */
+
+/* Light: also the theme of a page that names none, the test harness. */
+:root:not([data-theme]),
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /*
+   * The page's background, the editor's colour, which the formatting
+   * toolbar and the active tab share; its text, the editor's colour too;
+   * muted text; and the icons, the window's controls' (src/icons.tsx) and
+   * the unsaved dot.
+   */
+  --md-bg: #fff;
+  --md-text: #2b2b2b;
+  --md-muted: #6b6b6b;
+  --md-icon: #808080;
+  /*
+   * The accent: the focus outline, the active tab's underline, a format
+   * applied at the caret, a ticked box.
+   */
+  --md-accent: #0f6cbd;
+  /* Lines between parts of the window: under the tab strip, between tabs. */
+  --md-border: #e6e6e8;
+  /*
+   * The outline of what floats over the window (a menu, the prompt) and
+   * of a button or a field.
+   */
+  --md-border-strong: #d1d1d4;
+
+  /*
+   * The window's frame: the title row and the tab strip. Its shade, the
+   * line under the title row and under the strip, and between the tabs (and
+   * under the formatting toolbar too), its muted text (the file's name in
+   * the title row, a tab's name and the strip's icons), and a title or a
+   * button under the pointer.
+   */
+  --md-frame-bg: #f5f5f6;
+  --md-frame-border: #e3e3e6;
+  --md-frame-muted: #696969;
+  --md-frame-hover-bg: #e9e9ec;
+
+  /*
+   * The window's buttons on Windows (src/WindowButtons.tsx), in Windows'
+   * own colours: Minimise and Maximise under the pointer, Windows 11's
+   * SubtleFillColorSecondary, and pressed, Windows 11's
+   * SubtleFillColorTertiary; Close under the pointer in Windows' red,
+   * #c42b1c, and pressed at 90%, with a white symbol.
+   */
+  --md-caption-hover-bg: rgb(0 0 0 / 4%);
+  --md-caption-pressed-bg: rgb(0 0 0 / 2.4%);
+  --md-caption-close-bg: #c42b1c;
+  --md-caption-close-pressed-bg: rgb(196 43 28 / 90%);
+  --md-caption-close-text: #fff;
+
+  /*
+   * The window's menus (src/MenuBar.tsx, and Export's): their background,
+   * their outline and dividers, the item with the focus or under the
+   * pointer in solid blue with white text, and their shadow.
+   */
+  --md-window-menu-bg: #fff;
+  --md-window-menu-border: #cecece;
+  --md-window-menu-selected-bg: #0f6cbd;
+  --md-window-menu-selected-text: #fff;
+  --md-window-menu-shadow: rgb(0 0 0 / 36%);
+
+  /*
+   * A button that isn't the window's frame's (the find panel's), and one
+   * under the pointer.
+   */
+  --md-button-bg: #fff;
+  --md-button-hover-bg: #f2f2f2;
+
+  /* The shadow of a tab being dragged. */
+  --md-menu-shadow: rgb(0 0 0 / 14%);
+
+  /*
+   * The settings screen (src/Settings.tsx): the dialog's background, the
+   * categories' side, its outline, the lines between its rows and beside
+   * its side, muted text (its help lines, a category not chosen, a choice
+   * not taken), a category under the pointer or chosen, and the dialog's
+   * shadow; the shade over the window behind it; a control's background
+   * (the joined buttons, Off and On, the text size, a drop-down, a button),
+   * the part of it that is chosen, and that part's shadow; and a
+   * drop-down's list, in the menus' colours: its background, outline and
+   * shadow, and the option under the pointer or the keys, in the
+   * selection's blue. Its text is --md-text, and the chosen category's icon
+   * and the focus outline --md-accent.
+   *
+   * The app's own questions (the prompt) and the notice above the editor
+   * have the screen's look too: its background, outline, shadow, shade,
+   * muted text and control's background, which is their buttons'. A button
+   * under the pointer is a step darker than a control in light, and lighter
+   * in dark, its text still past 4.5:1 (e2e/windowLook.spec.ts).
+   */
+  --md-settings-bg: #fff;
+  --md-settings-side-bg: #f6f6f7;
+  --md-settings-border: #d9d9dd;
+  --md-settings-divider: #e3e3e6;
+  --md-settings-muted: #696969;
+  --md-settings-hover-bg: #e9e9ec;
+  --md-settings-shadow: rgb(0 0 0 / 24%);
+  --md-settings-scrim: rgb(20 20 25 / 28%);
+  --md-settings-control-bg: #efeff1;
+  --md-settings-control-hover-bg: #e4e4e7;
+  --md-settings-control-on-bg: #fff;
+  --md-settings-control-shadow: rgb(0 0 0 / 20%);
+  --md-settings-list-bg: #fff;
+  --md-settings-list-border: #cecece;
+  --md-settings-list-shadow: rgb(0 0 0 / 36%);
+  --md-settings-list-active-bg: #0f6cbd;
+  --md-settings-list-active-text: #fff;
+
+  /*
+   * The window with no file open (src/StartPage.tsx): its muted text (the
+   * heading, the keys, `Recent` and the folders); and a row under the
+   * pointer. The window's shade under the pointer, #e9e9ec, leaves the
+   * actions' accent at 4.4:1 in light, so the nearest shade that reaches
+   * 4.5:1, #ebebee; dark's #363636 reaches it, and stays. Its background,
+   * its text and the actions' accent are --md-bg, --md-text and
+   * --md-accent.
+   */
+  --md-start-muted: #696969;
+  --md-start-hover-bg: #ebebee;
+
+  /*
+   * The tabs, on the frame: the active tab's background, the editor's,
+   * which it runs into; a tab's text, muted, and the active tab's.
+   */
+  --md-tab-active-bg: #fff;
+  --md-tab-text: #696969;
+  --md-tab-active-text: #2b2b2b;
+  /* A tab's marker for a file changed on disk, and for one gone. */
+  --md-tab-disk-changed: #a35c00;
+  --md-tab-disk-gone: #c62828;
+
+  /*
+   * The notice above the editor: the stripe for a file changed and
+   * for one gone. The rest of it is in the settings screen's
+   * colours (above).
+   */
+  --md-notice-changed: #b26a00;
+  --md-notice-gone: #c62828;
+
+  /*
+   * The editor: its background, which the space beside the text column and
+   * the editor's own padding share (src/index.css, `.editor-host`), and its
+   * text; then its fonts, the text's and code's, as the system draws them,
+   * so nothing is bundled (src/editor/theme.ts): the text's is Windows 11's
+   * Segoe UI Variable, then Segoe UI, then the system's; then its caret,
+   * the line the caret is on, and the selection.
+   */
+  --anothermd-bg: #fff;
+  --anothermd-text: #2b2b2b;
+  --anothermd-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto,
+    sans-serif;
+  --anothermd-code-font: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --anothermd-caret: #2b2b2b;
+  /* #f8f8f9 over the editor's white. */
+  --anothermd-caret-line: rgb(0 0 36 / 2.75%);
+  --anothermd-selection: #d7d4f0;
+  --anothermd-selection-unfocused: #d9d9d9;
+  /* A control character, drawn as a placeholder. */
+  --anothermd-special-char: red;
+
+  /*
+   * Live preview: the accent, which is a link's colour and a done task's
+   * box; muted text, a quote's and a done task's; then each construct's.
+   */
+  --anothermd-accent: #0f6cbd;
+  --anothermd-muted: #696969;
+  --anothermd-link: #0f6cbd;
+  /* Both #f5f5f5 over the editor's white. */
+  --anothermd-inline-code-bg: rgb(0 0 0 / 4%);
+  --anothermd-code-block-bg: rgb(0 0 0 / 4%);
+  --anothermd-list-marker: #6b6b6b;
+  --anothermd-quote-rule: #d6d6d9;
+  /* A table's rules, and its header row, on code's background. */
+  --anothermd-table-border: #e3e3e6;
+  --anothermd-table-header-bg: rgb(0 0 0 / 4%);
+  /* A task's box: its border, and a done one's tick, on the accent. */
+  --anothermd-task-border: #8c8c90;
+  --anothermd-task-tick: #fff;
+  --anothermd-broken-image: #6b6b6b;
+  --anothermd-broken-image-border: #9a9a9a;
+  /* A document's HTML (src/html/look.ts): a <mark>'s highlight and text. */
+  --anothermd-mark-bg: #fff2a8;
+  --anothermd-mark-text: #000;
+
+  /*
+   * Find and Replace (src/editor/search.ts): the panel's background
+   * (its text, lines, fields and buttons are in the colours above); then a
+   * match in the text, and the selected one, each a background with a text
+   * colour of its own, which takes the place of whatever colour the text
+   * had (a link's, a heading's, a token's in a code block), so a match is
+   * as readable there as anywhere. A match is a state, so it is in the
+   * accent: a tint of it, and the selected one in the accent itself.
+   */
+  --md-find-bg: #f5f5f6;
+  --md-find-match-bg: #cfe4f7;
+  --md-find-match-text: #2b2b2b;
+  --md-find-match-selected-bg: #0f6cbd;
+  --md-find-match-selected-text: #fff;
+
+  /*
+   * The status bar (src/StatusBar.tsx): its background, the frame's shade,
+   * its text, muted, the status message's and the counts', and the line
+   * above it.
+   */
+  --md-status-bar-bg: #f5f5f6;
+  --md-status-bar-text: #696969;
+  --md-status-bar-border: #e3e3e6;
+
+  /*
+   * The formatting toolbar (src/FormatBar.tsx): its background, the
+   * editor's, which the active tab's runs into, so it reads as part of the
+   * writing surface; its icons, muted; a button under the pointer; a
+   * pressed button, whose format the selection has, its background and its
+   * icon, in the accent. Its Heading menu takes the window's menus' own
+   * (`--md-window-menu-`).
+   */
+  --md-format-bar-bg: #fff;
+  --md-format-icon: #696969;
+  --md-format-button-hover-bg: #e9e9ec;
+  --md-format-button-pressed-bg: #e9e9ec;
+  --md-format-button-pressed-text: #0f6cbd;
+
+  /*
+   * Syntax, for the light highlight style. Markdown's own marks
+   * (`processing-instruction`: `#`, `**`, `[`, `](`, `>` and the rest), a
+   * link's URL and a thematic break's `---` are muted, as the chosen look
+   * has markdown's syntax.
+   */
+  --md-syntax-processing-instruction: #6b6b6b;
+  --md-syntax-meta: #404740;
+  --md-syntax-keyword: #708;
+  --md-syntax-atom: #219;
+  --md-syntax-bool: #219;
+  --md-syntax-url: #6b6b6b;
+  --md-syntax-content-separator: #6b6b6b;
+  --md-syntax-label: #219;
+  --md-syntax-literal: #164;
+  --md-syntax-inserted: #164;
+  --md-syntax-string: #a11;
+  --md-syntax-deleted: #a11;
+  --md-syntax-regexp: #c43a00;
+  --md-syntax-escape: #c43a00;
+  --md-syntax-special-string: #c43a00;
+  --md-syntax-variable-definition: #00f;
+  --md-syntax-local-variable: #30a;
+  --md-syntax-type: #007d4e;
+  --md-syntax-namespace: #007d4e;
+  --md-syntax-class: #167;
+  --md-syntax-special-variable: #256;
+  --md-syntax-macro: #256;
+  --md-syntax-property-definition: #00c;
+  --md-syntax-comment: #940;
+  --md-syntax-invalid: #d70000;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --md-bg: #1e1e1e;
+  --md-text: #e3e3e3;
+  --md-muted: #a0a0a0;
+  --md-icon: #a0a0a0;
+  --md-accent: #62abf5;
+  --md-border: #3a3a3a;
+  --md-border-strong: #4a4a4a;
+
+  /* The frame, lighter than the editor; a step lighter under the pointer. */
+  --md-frame-bg: #2a2a2a;
+  --md-frame-border: #3a3a3a;
+  --md-frame-muted: #a6a6a6;
+  --md-frame-hover-bg: #363636;
+
+  /* The window's buttons, in Windows' dark colours. */
+  --md-caption-hover-bg: rgb(255 255 255 / 6%);
+  --md-caption-pressed-bg: rgb(255 255 255 / 4%);
+  --md-caption-close-bg: #c42b1c;
+  --md-caption-close-pressed-bg: rgb(196 43 28 / 90%);
+  --md-caption-close-text: #fff;
+
+  /* The window's menus, darker than the frame. */
+  --md-window-menu-bg: #1f1f1f;
+  --md-window-menu-border: #454545;
+  --md-window-menu-selected-bg: #0f6cbd;
+  --md-window-menu-selected-text: #fff;
+  --md-window-menu-shadow: rgb(0 0 0 / 36%);
+
+  --md-button-bg: #333;
+  --md-button-hover-bg: #404040;
+
+  --md-menu-shadow: rgb(0 0 0 / 40%);
+
+  --md-settings-bg: #2b2b2b;
+  --md-settings-side-bg: #242424;
+  --md-settings-border: #454545;
+  --md-settings-divider: #3a3a3a;
+  --md-settings-muted: #a6a6a6;
+  --md-settings-hover-bg: #363636;
+  --md-settings-shadow: rgb(0 0 0 / 55%);
+  --md-settings-scrim: rgb(0 0 0 / 50%);
+  --md-settings-control-bg: #383838;
+  --md-settings-control-hover-bg: #444;
+  --md-settings-control-on-bg: #4d4d4d;
+  --md-settings-control-shadow: rgb(0 0 0 / 20%);
+  --md-settings-list-bg: #1f1f1f;
+  --md-settings-list-border: #454545;
+  --md-settings-list-shadow: rgb(0 0 0 / 36%);
+  --md-settings-list-active-bg: #0f6cbd;
+  --md-settings-list-active-text: #fff;
+  --md-start-muted: #a6a6a6;
+  --md-start-hover-bg: #363636;
+  --md-tab-active-bg: #1e1e1e;
+  --md-tab-text: #a6a6a6;
+  --md-tab-active-text: #e3e3e3;
+  --md-tab-disk-changed: #e5c07b;
+  --md-tab-disk-gone: #e06c75;
+
+  --md-notice-changed: #e5c07b;
+  --md-notice-gone: #e06c75;
+
+  /*
+   * The layers above the editor are lighter than it, not darker, as
+   * Material's and Apple's dark modes have them: code's background and
+   * the caret's line are a wash of white.
+   */
+  --anothermd-bg: #1e1e1e;
+  --anothermd-text: #e3e3e3;
+  --anothermd-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto,
+    sans-serif;
+  --anothermd-code-font: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --anothermd-caret: #e3e3e3;
+  /* #252525 over the editor's #1e1e1e. */
+  --anothermd-caret-line: rgb(255 255 255 / 3.1%);
+  --anothermd-selection: #3e4451;
+  --anothermd-selection-unfocused: #3e4451;
+  --anothermd-special-char: #f78;
+
+  --anothermd-accent: #62abf5;
+  --anothermd-muted: #a6a6a6;
+  --anothermd-link: #62abf5;
+  /* Both #2a2a2a over the editor's #1e1e1e. */
+  --anothermd-inline-code-bg: rgb(255 255 255 / 5.3%);
+  --anothermd-code-block-bg: rgb(255 255 255 / 5.3%);
+  --anothermd-list-marker: #a0a0a0;
+  --anothermd-quote-rule: #4a4a4a;
+  --anothermd-table-border: #3a3a3a;
+  --anothermd-table-header-bg: rgb(255 255 255 / 5.3%);
+  --anothermd-task-border: #6f6f6f;
+  --anothermd-task-tick: #10202f;
+  --anothermd-broken-image: #a0a0a0;
+  --anothermd-broken-image-border: #a0a0a0;
+  --anothermd-mark-bg: #e5c07b;
+  --anothermd-mark-text: #1e1e1e;
+
+  --md-find-bg: #2a2a2a;
+  --md-find-match-bg: #264f78;
+  --md-find-match-text: #e3e3e3;
+  --md-find-match-selected-bg: #62abf5;
+  --md-find-match-selected-text: #1e1e1e;
+
+  --md-status-bar-bg: #2a2a2a;
+  --md-status-bar-text: #a6a6a6;
+  --md-status-bar-border: #3a3a3a;
+
+  --md-format-bar-bg: #1e1e1e;
+  --md-format-icon: #a6a6a6;
+  --md-format-button-hover-bg: #363636;
+  --md-format-button-pressed-bg: #363636;
+  --md-format-button-pressed-text: #62abf5;
+
+  /*
+   * Syntax, for the dark highlight style. Markdown's own marks and a
+   * link's syntax are muted, and a heading is the text's colour, bold, as
+   * the chosen look has them; definitions and separators, which One Dark
+   * gives its text colour, take the editor's.
+   */
+  --md-syntax-keyword: #c678dd;
+  --md-syntax-name: #e2737b;
+  --md-syntax-deleted: #e2737b;
+  --md-syntax-character: #e2737b;
+  --md-syntax-property: #e2737b;
+  --md-syntax-macro: #e2737b;
+  --md-syntax-function: #61afef;
+  --md-syntax-label: #61afef;
+  --md-syntax-color: #d19a66;
+  --md-syntax-constant: #d19a66;
+  --md-syntax-standard: #d19a66;
+  --md-syntax-definition: #e3e3e3;
+  --md-syntax-separator: #e3e3e3;
+  --md-syntax-type: #e5c07b;
+  --md-syntax-class: #e5c07b;
+  --md-syntax-number: #e5c07b;
+  --md-syntax-changed: #e5c07b;
+  --md-syntax-annotation: #e5c07b;
+  --md-syntax-modifier: #e5c07b;
+  --md-syntax-self: #e5c07b;
+  --md-syntax-namespace: #e5c07b;
+  --md-syntax-operator: #56b6c2;
+  --md-syntax-operator-keyword: #56b6c2;
+  --md-syntax-url: #9a9a9a;
+  --md-syntax-escape: #56b6c2;
+  --md-syntax-regexp: #56b6c2;
+  --md-syntax-special-string: #56b6c2;
+  --md-syntax-meta: #8b94a5;
+  --md-syntax-comment: #8b94a5;
+  --md-syntax-link: #9a9a9a;
+  --md-syntax-heading: #e3e3e3;
+  --md-syntax-atom: #d19a66;
+  --md-syntax-bool: #d19a66;
+  --md-syntax-special-variable: #d19a66;
+  --md-syntax-processing-instruction: #9a9a9a;
+  --md-syntax-string: #98c379;
+  --md-syntax-inserted: #98c379;
+  --md-syntax-invalid: #ffffff;
+}

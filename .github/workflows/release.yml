@@ -1,0 +1,410 @@
+# The Release workflow: builds the app's Windows installer, tries it, signs
+# it for the updater, checks the signature, and leaves a draft release in
+# this repository, to be tried before anyone publishes it. It never
+# publishes anything.
+#
+# When: a push to `release`, which moves only when a version is released,
+# or by hand. A run by hand is a trial: it builds and tries the installer
+# the same way, signs it with a key pair made in the run, checks the
+# signature against that key, keeps what it made as this run's artifact
+# for three days, and makes no release or draft. It needs no secret, so it
+# runs the same in any copy of this repository. Never a pull request, and
+# no other branch.
+#
+# Five jobs, each with only what it needs:
+#   check  (Ubuntu) the version, the notes, and on `release`, a refusal of a
+#          version this repository already has as a published release or a
+#          tag, before the build spends its minutes. Read-only, so GitHub
+#          doesn't list it drafts ("Only users with push access will receive
+#          listings for draft releases", REST API, List releases): the draft
+#          job refuses a draft for this version before it makes anything.
+#   build  (Windows) builds the installer and tries it on the runner
+#          (scripts/release-install-check.ps1), with read-only access and no
+#          secret: no updater files are made here (createUpdaterArtifacts is
+#          off), so the private key never reaches the dependencies' build
+#          scripts or the frontend's build.
+#   sign   (Ubuntu, a push to `release` only) signs the installer the build
+#          tried, with the Tauri CLI from the lockfile, installed without
+#          running any package's script. It runs in the `release`
+#          environment, which holds the signing secrets and whose reviewers
+#          approve the run before this job starts. The only job that names
+#          the secrets, each in the one step that signs. It then checks the
+#          signature against the app's public key, and writes and checks
+#          latest.json.
+#   trial  (Ubuntu, a run by hand only) the sign job's steps, without the
+#          environment or any secret: it makes a throwaway key pair, signs
+#          with it, and checks the signature against that key, which no
+#          installed copy trusts.
+#   draft  (Ubuntu, a push to `release` only) refuses a version this
+#          repository already has, drafts included, then makes the draft
+#          release with the run's own token. The only job with contents:
+#          write, and it holds no secret.
+#
+# Nothing is published: the one release this makes is a draft in this
+# repository, and nothing here publishes, edits or deletes a release, makes
+# a tag, or uploads anywhere but this run's artifacts and that draft. No
+# repository is named: each command takes the one the run is in. Every
+# action is pinned by commit, with its version in a comment.
+name: Release
+
+on:
+  push:
+    branches:
+      - release
+  workflow_dispatch:
+
+# One release at a time, and a newer run never cancels one in progress.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Fails a step at its first failing command, pipes included.
+    shell: bash
+
+jobs:
+  check:
+    name: Version, notes, and what already exists
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # `pnpm version:check`, run with Node alone: the last line it prints is
+      # the version.
+      - name: The version
+        id: version
+        run: |
+          node scripts/version.mjs check | tee "$RUNNER_TEMP/version.txt"
+          version=$(tail -n 1 "$RUNNER_TEMP/version.txt")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "## $GITHUB_WORKFLOW: version $version ($([ "$GITHUB_EVENT_NAME" = push ] && echo "a release, from $GITHUB_REF_NAME" || echo "a trial, from $GITHUB_REF_NAME"))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The release's names and notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node scripts/release.ts info --version "$VERSION"
+          node scripts/release.ts notes --out "$RUNNER_TEMP/notes.txt"
+
+      # GitHub lists no draft to a read-only token, so this sees published
+      # releases and tags. The draft job looks for a draft as well.
+      - name: Refuse a version this repository already has
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          trial=$([ "$GITHUB_EVENT_NAME" = push ] || echo --trial)
+          node scripts/release.ts exists --repo "$GITHUB_REPOSITORY" --version "$VERSION" --without-drafts $trial
+
+  build:
+    name: Build and try the installer
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      asset: ${{ steps.info.outputs.asset }}
+      sha256: ${{ steps.describe.outputs.sha256 }}
+    steps:
+      # Git for Windows checks text files out with CRLF line endings by
+      # default. Keep the repository's bytes, as the Windows Rust workflow
+      # does: LICENSE and the notices are installed as they are.
+      - name: Keep the repository's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # dtolnay/rust-toolchain's only release is a moving v1 tag, so it is
+      # pinned by commit: v1 as of 2026-10-16, as in windows-rust.yml.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      # The dependency build, as windows-rust.yml caches it. A cache comes
+      # only from this branch or main, so `release` reuses its last run's.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+
+      - name: Install the dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: The version the check read
+        run: |
+          built=$(pnpm -s version:check | tail -n 1)
+          if [ "$built" != "$VERSION" ]; then
+            echo "This checkout says $built, but the check read $VERSION."
+            exit 1
+          fi
+
+      - name: The release's names
+        id: info
+        run: |
+          mkdir release-out
+          node scripts/release.ts info --version "$VERSION" --out release-out/info.json
+
+      # tauri.windows.conf.json makes the NSIS installer alone, per user.
+      # No secret: the installer is signed by the sign job. Nothing from an
+      # earlier build is left in the bundle folder to be taken for this one.
+      - name: Build the installer
+        run: |
+          rm -rf src-tauri/target/release/bundle
+          pnpm tauri build
+
+      - name: Only the installer was made
+        env:
+          INSTALLER: ${{ steps.info.outputs.installer }}
+          ASSET: ${{ steps.info.outputs.asset }}
+        run: |
+          cd src-tauri/target/release/bundle
+          find . -type f
+          bundles=$(ls)
+          installers=$(find nsis -name '*.exe' | wc -l)
+          if [ "$bundles" != nsis ] || [ "$installers" -ne 1 ] || [ ! -f "nsis/$INSTALLER" ]; then
+            echo "The build should have made one bundle, nsis/$INSTALLER, not: $bundles."
+            exit 1
+          fi
+          cd -
+          cp "src-tauri/target/release/bundle/nsis/$INSTALLER" "release-out/$ASSET"
+
+      - name: Its size and SHA-256
+        id: describe
+        env:
+          ASSET: ${{ steps.info.outputs.asset }}
+        run: |
+          echo "### The installer" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release.ts describe --file "release-out/$ASSET"
+
+      - name: Try the installer on the runner
+        shell: pwsh
+        env:
+          ASSET: ${{ steps.info.outputs.asset }}
+        run: ./scripts/release-install-check.ps1 -Installer "release-out/$env:ASSET" -Info release-out/info.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installer-${{ env.VERSION }}
+          path: release-out/${{ steps.info.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    name: Sign the installer and check it
+    needs: [check, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release'
+    # The signing secrets are this environment's alone, and its reviewers
+    # approve each run before the job starts. No other job uses it.
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      ASSET: ${{ needs.build.outputs.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.16.1
+
+      # No cache is restored in the job that holds the key: every package
+      # comes from the registry, checked against the lockfile.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # The Tauri CLI, as the lockfile has it. No package's install script
+      # runs, and nothing is built.
+      - name: Install the Tauri CLI
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-installer-${{ env.VERSION }}
+          path: release-out
+
+      - name: The installer the build tried
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: node scripts/release.ts describe --file "release-out/$ASSET" --sha256 "$SHA256"
+
+      # Writes release-out/<installer>.sig, bound to the version as the
+      # app requires (requireSignedVersion).
+      - name: Sign it for the updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./node_modules/.bin/tauri signer sign --app-version "$VERSION" "release-out/$ASSET"
+
+      - name: Check the signature against the app's public key
+        run: |
+          echo "### The updater's signature" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release.ts verify --file "release-out/$ASSET" --sig "release-out/$ASSET.sig" --version "$VERSION"
+
+      - name: Write and check latest.json
+        run: node scripts/release.ts latest --dir release-out --repo "$GITHUB_REPOSITORY" --version "$VERSION"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ env.VERSION }}
+          path: |
+            release-out/${{ env.ASSET }}
+            release-out/${{ env.ASSET }}.sig
+            release-out/latest.json
+          if-no-files-found: error
+          # The draft job takes them into the draft.
+          retention-days: 1
+          compression-level: 0
+
+  trial:
+    name: Sign the installer with a throwaway key and check it
+    needs: [check, build]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      ASSET: ${{ needs.build.outputs.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.16.1
+
+      # As in the sign job: no cache is restored, and every package comes
+      # from the registry, checked against the lockfile.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install the Tauri CLI
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-installer-${{ env.VERSION }}
+          path: release-out
+
+      - name: The installer the build tried
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: node scripts/release.ts describe --file "release-out/$ASSET" --sha256 "$SHA256"
+
+      # The sign job's command, given a key pair made here, with a random
+      # password, in place of the secrets. Both stay in the runner's
+      # temporary folder, which goes with the runner.
+      - name: Sign it with a throwaway key
+        run: |
+          key="$RUNNER_TEMP/throwaway"
+          password=$(openssl rand -hex 32)
+          ./node_modules/.bin/tauri signer generate --ci --password "$password" --write-keys "$key"
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$password" \
+            ./node_modules/.bin/tauri signer sign --app-version "$VERSION" "release-out/$ASSET"
+
+      - name: Check the signature against the throwaway key
+        run: |
+          echo "### The updater's signature, with a throwaway key" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release.ts verify --file "release-out/$ASSET" --sig "release-out/$ASSET.sig" --version "$VERSION" --public-key "$RUNNER_TEMP/throwaway.pub"
+
+      # In a repository other than the one the app asks for updates, this
+      # only warns, and latest.json names the app's, as a release's would.
+      - name: Write and check latest.json
+        run: node scripts/release.ts latest --dir release-out --repo "$GITHUB_REPOSITORY" --version "$VERSION" --trial
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trial-${{ env.VERSION }}
+          path: |
+            release-out/${{ env.ASSET }}
+            release-out/${{ env.ASSET }}.sig
+            release-out/latest.json
+          if-no-files-found: error
+          # Kept to try the installer by hand.
+          retention-days: 3
+          compression-level: 0
+
+      - name: What a trial leaves
+        run: |
+          {
+            echo "### A trial: nothing was published"
+            echo
+            echo "The installer, its signature with this run's throwaway key and latest.json are this run's artifact trial-$VERSION, kept for three days. No release or draft was made, and no installed copy would take this signature."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  draft:
+    name: Draft release
+    needs: [check, sign]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # To see drafts and to make the draft release: the only job that
+      # writes. No secret here.
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ env.VERSION }}
+          path: release-out
+
+      # Checks the files again with this job's own checkout, refuses a
+      # version that exists as a draft, a release or a tag, makes the draft
+      # for this commit, and checks it.
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.ts draft --dir release-out --repo "$GITHUB_REPOSITORY" --version "$VERSION" --sha "$GITHUB_SHA"

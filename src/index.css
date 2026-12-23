@@ -1,0 +1,1975 @@
+/*
+ * The app around the editor. Every colour is one of the theme's custom
+ * properties (src/themes.css), so nothing here differs by theme.
+ *
+ * Its look is the one chosen on 2026-11-26: Minimal, with dividers between
+ * the tabs and an underline on the active one, and a frame shade on the tab
+ * strip and the bottom bar, as Windows 11's own apps have, under the native
+ * title bar, which Tauri draws light or dark to match (src/theme.ts). The
+ * top of the window changed later (2026-12-07): a title row with the menus,
+ * then the tab strip, in the frame's shade, with the sizes its parts below
+ * give. The formatting toolbar and the active tab are in the editor's
+ * colour, so they read as part of the writing surface, and a line under the
+ * toolbar sets it apart from the text. The chrome is neutral, its icons
+ * grey; the accent marks only what has the focus, is chosen or is applied.
+ * System fonts only, and Lucide's icons (src/icons.tsx). One radius, 6
+ * pixels, for buttons, fields, menus and dialogs; less for what sits inside
+ * them.
+ */
+:root {
+  background-color: var(--md-bg);
+  color: var(--md-text);
+}
+
+/*
+ * The app's typeface: Windows 11's own, Segoe UI Variable, then Segoe UI,
+ * then the system's, which is what every other system draws.
+ */
+body {
+  margin: 0;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/*
+ * The title row (src/TitleRow.tsx): 32 pixels high, in the frame's shade,
+ * the app's icon at 10 pixels from the edge, the menus, and the file's name
+ * and the app's in the middle of the row, muted. The name is centred on the
+ * row, not on the room the menus leave, and gives way, cut short and then
+ * hidden, before it would reach them (src/TitleRow.tsx). On Windows it is
+ * the window's title bar, with the window's buttons at its end (below).
+ */
+.title-row {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding-left: 10px;
+  background-color: var(--md-frame-bg);
+  color: var(--md-text);
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.title-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+}
+
+.title-name {
+  position: absolute;
+  left: 50%;
+  overflow: hidden;
+  color: var(--md-frame-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.title-name[data-hidden="true"] {
+  visibility: hidden;
+}
+
+.title-buttons {
+  display: flex;
+  height: 100%;
+  margin-left: auto;
+}
+
+/*
+ * On Windows the title row is the window's title bar
+ * (src/TitleRow.tsx): the webview answers it as the window's caption, so
+ * Windows drags the window by it, maximises it on a double-click and
+ * opens the system menu on a right-click, all but on its controls, which
+ * are the page's. wry turns this on in WebView2; nothing else reads it.
+ */
+.title-row[data-own] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.title-row[data-own] :is(.menubar, .window-buttons) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/*
+ * The window's buttons (src/WindowButtons.tsx), as every other Windows
+ * app's: 46 by 32 pixels, flush with the top and right edges, the symbol
+ * from Windows' own icon font at 10 pixels in the text's colour, and
+ * Windows' colours under the pointer and pressed: a faint shade for
+ * Minimise and Maximise, and Close in red with a white symbol. On Windows
+ * 11 Rust's window over Maximise takes the pointer, and says how to draw it
+ * (`data-look`).
+ */
+.window-buttons {
+  display: flex;
+  height: 100%;
+}
+
+.window-button {
+  box-sizing: border-box;
+  width: 46px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--md-text);
+  font: 10px/32px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  cursor: default;
+}
+
+.window-button:is(:hover, [data-look="hover"]) {
+  background-color: var(--md-caption-hover-bg);
+}
+
+.window-button:is(:active, [data-look="pressed"]) {
+  background-color: var(--md-caption-pressed-bg);
+}
+
+.window-close:hover {
+  background-color: var(--md-caption-close-bg);
+  color: var(--md-caption-close-text);
+}
+
+.window-close:active {
+  background-color: var(--md-caption-close-pressed-bg);
+  color: var(--md-caption-close-text);
+}
+
+.window-button:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: -2px;
+}
+
+/*
+ * A window that isn't the active one: the menus' titles and the buttons'
+ * symbols muted, as Windows mutes its own title bar's, in the frame's
+ * muted grey, which still reaches AA. Not a button under the pointer.
+ */
+.title-row[data-active="false"] .menubar-title,
+:is(.title-row, .dialog-window-buttons)[data-active="false"]
+  .window-button:not(:hover, :active, [data-look]) {
+  color: var(--md-frame-muted);
+}
+
+/*
+ * The dialogs (the settings screen and the prompt) stay clear of the title
+ * bar on Windows: their shade starts under it, and they're centred in the
+ * room under it.
+ */
+:root[data-title-bar="own"] dialog:modal {
+  top: 32px;
+}
+
+:root[data-title-bar="own"] dialog::backdrop {
+  top: 32px;
+}
+
+:root[data-title-bar="own"] .settings {
+  max-height: calc(100vh - 32px - 1rem);
+}
+
+/*
+ * While a dialog is open, the window's buttons still work: the dialog
+ * draws a set of its own exactly over the title
+ * bar's (src/WindowButtons.tsx, `WindowButtonsOverDialog`), as part of the
+ * dialog, which the inert page behind isn't. On the frame's colour, as
+ * the title bar is, so the title bar's own set under it doesn't show
+ * through a faint shade. Not part of the caption Windows drags by.
+ */
+.dialog-window-buttons {
+  position: fixed;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: 32px;
+  margin: 0;
+  background-color: var(--md-frame-bg);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/*
+ * Windows' high contrast: the system's colours, and its highlight for a
+ * button under the pointer or pressed, which only a shade marks.
+ */
+@media (forced-colors: active) {
+  .window-button:is(:hover, :active, [data-look]) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+/*
+ * The menubar (src/MenuBar.tsx): each title a 22-pixel button in the
+ * text's colour, with the frame's step under the pointer and while its
+ * menu is open; folded, one button with Lucide's menu icon.
+ */
+.menubar {
+  display: flex;
+  flex: none;
+}
+
+.menubar-entry {
+  position: relative;
+}
+
+.menubar-title {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--md-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: default;
+}
+
+.menubar-folded {
+  padding: 0 6px;
+}
+
+.menubar-title:is(:hover, [aria-expanded="true"]) {
+  background-color: var(--md-frame-hover-bg);
+}
+
+.menubar-title:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: 2px;
+}
+
+/*
+ * The menus (src/MenuBar.tsx, and Export's, src/ExportMenu.tsx), as VS Code
+ * draws them: a card with an 8-pixel radius and a soft shadow, 4 pixels
+ * above and below its items, over the editor (whose own layers,
+ * CodeMirror's gutters and tooltips, go up to 500). Each item is a 24-pixel
+ * row, inset 4 pixels from the card's sides, with 26 pixels of room on its
+ * left for a tick and on its right for a submenu's chevron; its key, in the
+ * same size, is quieter, at 70%, and 52 pixels at least from its name. The
+ * item with the focus, which is the one under the pointer, and the item
+ * whose submenu is open, are the whole row in solid blue, with white text
+ * and the key at full strength. An item that can't run is faded. A divider
+ * runs the card's whole width. A submenu opens beside its item, its first
+ * item level with it, or on the item's left if there's no room on its
+ * right; one that would run off the window's foot goes up by as much
+ * (`--menu-shift`).
+ */
+.menu {
+  position: absolute;
+  top: calc(100% + 3px - var(--menu-shift, 0px));
+  left: 0;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(40em, 90vw);
+  padding: 4px 0;
+  border: 1px solid var(--md-window-menu-border);
+  border-radius: 8px;
+  background-color: var(--md-window-menu-bg);
+  color: var(--md-text);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: default;
+}
+
+/*
+ * A pop-up's shadow, drawn by a layer of its own behind the pop-up's
+ * background, never by the box that has the background. A menu
+ * opens over the editor, whose scroller Chromium composites, so Chromium
+ * draws the menu on a compositing layer of its own, and it smooths text
+ * there in colour (ClearType, on Windows) only where it can tell the text
+ * is on an opaque background drawn in that layer. A box-shadow on the box
+ * is drawn in the same step as its background, first, and hides that
+ * background from Chromium's check: every letter in the menu was smoothed
+ * in grey. This is that shadow, as it was, under the items: the box
+ * inside its 1-pixel border, with the border's inner corners, and the
+ * shadow spread by that pixel, so it is the box's whole shape. Drawn
+ * over the border, it would darken it, so the border's ring is drawn
+ * again over it, as an outline, which takes no room. (A box reaching the
+ * border's outside would add a pixel to what the box scrolls.)
+ */
+.menu::before,
+.format-menu::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 7px;
+  outline: 1px solid var(--md-window-menu-border);
+  box-shadow: 0 2px 8px 1px var(--md-window-menu-shadow);
+  pointer-events: none;
+}
+
+.menu:focus {
+  outline: none;
+}
+
+.menu .menu {
+  top: calc(-5px - var(--menu-shift, 0px));
+  left: calc(100% + 1px);
+}
+
+.menu .menu[data-flip="true"] {
+  right: calc(100% + 1px);
+  left: auto;
+}
+
+.menu-separator {
+  margin: 5px 0;
+  border-top: 1px solid var(--md-window-menu-border);
+}
+
+.menu-entry {
+  position: relative;
+  margin: 0 4px;
+}
+
+.menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.menu-item:is(:focus, [aria-expanded="true"]) {
+  background-color: var(--md-window-menu-selected-bg);
+  color: var(--md-window-menu-selected-text);
+  outline: none;
+}
+
+.menu-item[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A recent file's folder, after its name: quieter, as the keys are. */
+.menu-detail {
+  margin-left: 0.6em;
+  opacity: 0.7;
+}
+
+.menu-keys {
+  flex: none;
+  margin-left: auto;
+  padding-left: 52px;
+  opacity: 0.7;
+}
+
+.menu-item:focus .menu-keys {
+  opacity: 1;
+}
+
+.menu-check {
+  position: absolute;
+  left: 7px;
+  display: flex;
+}
+
+.menu-more {
+  display: flex;
+  flex: none;
+  margin-right: -17px;
+  margin-left: auto;
+  padding-left: 24px;
+}
+
+/*
+ * The window with no file open (src/StartPage.tsx): a column 340 pixels
+ * wide in the middle of the room under the tab strip, 40 pixels above its
+ * middle, in the editor's colour. Its heading in 15-pixel semibold, muted;
+ * two actions, rows 32 pixels high, in the accent at 14 pixels, each with
+ * its icon and its key at the right, muted at 12 pixels; then `Recent`,
+ * muted, at 12.5 pixels, and its files, rows 28 pixels high, each name in
+ * the text's colour at 13.5 pixels and its folder after it, muted, at 12.5
+ * pixels. Each row has 10 pixels inside at either side, 6-pixel corners,
+ * and the shade under the pointer (`--md-start-hover-bg`). Centred by its
+ * margins rather than the box's own centring, so in a window too low for
+ * it, it starts at the top and scrolls rather than losing its top. The
+ * pointer stays the arrow, as on the app's every other button.
+ */
+.start-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding-bottom: 40px;
+  background-color: var(--md-bg);
+  color: var(--md-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.start-column {
+  width: 340px;
+  max-width: 100%;
+  margin: auto;
+}
+
+.start-heading {
+  margin: 0 0 14px;
+  color: var(--md-start-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.start-action,
+.start-file {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+.start-action {
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  color: var(--md-accent);
+  font-size: 14px;
+}
+
+.start-action .icon {
+  stroke-width: 1.9;
+}
+
+.start-key {
+  margin-left: auto;
+  color: var(--md-start-muted);
+  font-size: 12px;
+}
+
+.start-recent-heading {
+  margin: 20px 0 4px 10px;
+  color: var(--md-start-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.start-recent {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-recent-error {
+  margin: 0 10px;
+  color: var(--md-start-muted);
+  font-size: 12.5px;
+}
+
+.start-file {
+  align-items: baseline;
+  gap: 10px;
+  height: 28px;
+  overflow: hidden;
+  color: var(--md-text);
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.start-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * A folder too long for its row is cut in the middle: its last part keeps
+ * its room, up to 70% of the folder's, and what comes before it gives way
+ * first, ending in an ellipsis (StartPage.tsx, `Folder`).
+ */
+.start-folder {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--md-start-muted);
+  font-size: 12.5px;
+}
+
+.start-folder > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.start-folder-start {
+  min-width: 0;
+}
+
+.start-folder-end {
+  flex: none;
+  max-width: 100%;
+}
+
+.start-folder-start + .start-folder-end {
+  max-width: 70%;
+}
+
+.start-action:hover,
+.start-file:hover {
+  background-color: var(--md-start-hover-bg);
+}
+
+.start-action:focus-visible,
+.start-file:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: 2px;
+}
+
+/*
+ * Windows' high contrast: the system's colours, which take away the shade
+ * under the pointer, so a row there is in its highlight instead.
+ */
+@media (forced-colors: active) {
+  .start-action:hover,
+  .start-file:hover {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  .start-action:hover .start-key,
+  .start-file:hover .start-folder {
+    color: HighlightText;
+  }
+}
+
+/*
+ * The tabs' editors (src/document.ts): one host each, of which only the
+ * active tab's shows (the editor hides the others itself, Editor.hide()).
+ * Each host is the scroller for its editor.
+ */
+.editors {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* With no tab, the window with no file open shows instead. */
+.editors[hidden] {
+  display: none;
+}
+
+/*
+ * The editor's scroller: its padding is the editor's, in its background: the
+ * text starts 16 px under the formatting toolbar and ends 40 px above the
+ * bottom, with CodeMirror's own 4 px above and below its content, and the 2
+ * px at the sides keeps a window narrower than the column's text 12 px from
+ * its edges, with a line's 10 px (src/editor/codemirror.ts, "The line
+ * width").
+ */
+.editor-host {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 2px 36px;
+  background-color: var(--anothermd-bg);
+}
+
+.hint {
+  opacity: 0.7;
+  font-size: 0.9em;
+}
+
+/*
+ * The status bar (src/StatusBar.tsx): along the bottom, under the editor.
+ * On the left the status message, or when the tab was saved, which takes
+ * the room left and wraps, so all of a long one can be read where it is; on
+ * the right the caret's place and the counts, on one line, which go onto a
+ * row of their own only in a window too narrow for them beside a short
+ * message. Figures in tabular digits, so the counts don't jiggle as they
+ * change. It is the bottom of the frame: the frame's shade, a hairline
+ * above it, and muted 12-pixel text, 26 pixels high on one line, with 18
+ * pixels between its parts.
+ */
+.status-bar,
+.status-message {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 3.5px 12px;
+  border-top: 1px solid var(--md-status-bar-border);
+  background-color: var(--md-status-bar-bg);
+  color: var(--md-status-bar-text);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.status-bar .status-left,
+.status-message .status {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The bar with only a message, while the bar is hidden
+ * (src/StatusBar.tsx, `MessageBar`): drawn while the message is new, and
+ * otherwise out of sight, clipped to nothing, so the message is
+ * still there for assistive technology.
+ */
+.status-message[data-shown="false"] {
+  position: absolute;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* With no message, it takes no room from the counts. */
+.status-bar .status-left:has(.status:empty):not(:has(.status-saved)) {
+  flex-basis: 0;
+}
+
+.status-bar .status-place {
+  display: flex;
+  gap: 18px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-bar .status-counts {
+  display: flex;
+  gap: 18px;
+}
+
+.status-bar .status-counts:empty {
+  display: none;
+}
+
+/* The place, and each figure, never broken across lines. */
+.status-bar .status-position,
+.status-bar .status-counts > span {
+  white-space: nowrap;
+}
+
+/*
+ * The prompt (src/Prompt.tsx), the app's own questions, the recovery offers
+ * among them: in the look of the settings screen (below): a box with
+ * 10-pixel corners, the screen's background, outline and deep shadow, over
+ * its shade, which starts under the title bar on Windows (above); 14-pixel
+ * text. The file a question is about, if it names one, comes first, as its
+ * heading, in the screen's title's style, with its folder under it,
+ * quieter, in the screen's help lines' style, or the question's title in
+ * the same style; then the question; then a button per answer, at the
+ * right. A question with no safe answer has the focus on the box itself as
+ * it opens (src/Prompt.tsx), with no outline: no button is chosen yet.
+ *
+ * The box's padding is its content's own background, inside the dialog,
+ * which scrolls a question too tall for the window (the browser's
+ * `overflow: auto` for a modal dialog): Chromium smooths the question's
+ * letters in colour only if their background is drawn inside that
+ * scrolling box with them (see `.menu::before`; drawn outside it, it
+ * reaches the box's rounded corners, which Chromium doesn't count as
+ * opaque, and every letter was smoothed in grey).
+ */
+.prompt {
+  box-sizing: border-box;
+  max-width: min(30rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--md-settings-border);
+  border-radius: 10px;
+  background-color: var(--md-settings-bg);
+  color: var(--md-text);
+  box-shadow: 0 16px 48px var(--md-settings-shadow);
+  font: 0.875rem/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    Roboto, sans-serif;
+}
+
+.prompt::backdrop {
+  background-color: var(--md-settings-scrim);
+}
+
+.prompt:focus {
+  outline: none;
+}
+
+.prompt-body {
+  padding: 1.25rem 1.5rem;
+  background-color: var(--md-settings-bg);
+}
+
+.prompt-file,
+.prompt-title {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.prompt-file-name,
+.prompt-file-folder {
+  display: block;
+}
+
+.prompt-file-folder {
+  margin-top: 0.0625rem;
+  color: var(--md-settings-muted);
+  font-size: 0.78125rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.prompt-message {
+  margin: 0 0 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.prompt .choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/*
+ * The buttons of the prompt and of the notice above the editor (below): the
+ * settings screen's button (`.setting-button`), with no outline, 7-pixel
+ * corners and the control's background, and a step darker (lighter in dark)
+ * under the pointer. Their border is the colour of nothing, which Windows'
+ * high contrast draws; their padding is a pixel less for it, so the border
+ * adds nothing to their size. The answer that changes nothing, if there is
+ * one, has the focus as a question opens (src/Prompt.tsx), and the focus
+ * outline is the screen's, in the accent. Their answers only, not the
+ * window's buttons over the prompt on Windows.
+ */
+.prompt .choices button,
+.file-notice button {
+  padding: 0.375rem 0.8125rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background-color: var(--md-settings-control-bg);
+  color: var(--md-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.prompt .choices button:enabled:hover,
+.file-notice button:hover {
+  background-color: var(--md-settings-control-hover-bg);
+}
+
+.prompt .choices button:focus-visible,
+.file-notice button:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: 2px;
+}
+
+/*
+ * The settings screen (src/Settings.tsx): a dialog of 720 by 350 pixels,
+ * over a shade, with rounded corners and a deep shadow. On the left, the
+ * categories' side, a shade apart, with the screen's title over the
+ * categories, the chosen one raised with its icon in the accent. On the
+ * right, the category's name, with Close (✕) beside it, and under them its
+ * settings, a row each with a line between rows, which scroll when they
+ * don't fit. Sizes are in rem (16 pixels at the usual text size), so the
+ * whole screen grows with the system's text size, and so does the width
+ * below which its categories go across the top (below); lines stay a pixel.
+ *
+ * The controls are on a control's background, the chosen part raised: the
+ * joined buttons, Off and On, the text size's steps, a drop-down and a
+ * button. Each has a border the colour of nothing, which Windows' high
+ * contrast draws (below); its padding is a pixel less, so the border adds
+ * nothing to its size.
+ */
+.settings {
+  box-sizing: border-box;
+  width: 45rem;
+  height: 21.875rem;
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100vh - 1rem);
+  padding: 0;
+  overflow: visible;
+  border: 1px solid var(--md-settings-border);
+  border-radius: 10px;
+  background-color: var(--md-settings-bg);
+  color: var(--md-text);
+  font: 0.875rem/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    Roboto, sans-serif;
+}
+
+/*
+ * Its shadow, behind its background, as a menu's is (`.menu::before`):
+ * on the screen itself it hid the background from Chromium, which then
+ * smoothed every letter in grey. So nothing in the screen clips
+ * to its corners, which it would clip this shadow away with: each side
+ * rounds its own outer corners (below).
+ */
+.settings::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px;
+  outline: 1px solid var(--md-settings-border);
+  box-shadow: 0 16px 48px 1px var(--md-settings-shadow);
+  pointer-events: none;
+}
+
+.settings[open] {
+  display: grid;
+  grid-template:
+    "side top" 3.25rem
+    "side body" minmax(0, 1fr)
+    / 11.75rem minmax(0, 1fr);
+}
+
+.settings *,
+.settings *::before,
+.settings *::after {
+  box-sizing: border-box;
+}
+
+.settings::backdrop {
+  background-color: var(--md-settings-scrim);
+}
+
+/* Every button in it: the screen's text, which a rule for it may change. */
+:where(.settings) button {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.settings .icon {
+  flex: none;
+  stroke-width: 1.9;
+}
+
+/*
+ * The categories' side: the title, then the categories.
+ *
+ * Each side scrolls, and what it scrolls is a pane (src/Settings.tsx) with
+ * the side's background of its own, as tall as the side at least: Chromium
+ * smooths the screen's letters in colour only where their background is
+ * drawn inside the same scrolling box as they are (see `.menu::before` and
+ * `.prompt`). Drawn by the side itself, the background is outside it, and
+ * every letter was smoothed in grey. Each side's outer corners are the
+ * screen's, inside its border, as the screen doesn't clip to them
+ * (`.settings::before`).
+ */
+.settings-side {
+  grid-area: side;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--md-settings-divider);
+  border-radius: 9px 0 0 9px;
+  background-color: var(--md-settings-side-bg);
+}
+
+.settings-pane {
+  border-radius: inherit;
+}
+
+.settings-side > .settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-height: 100%;
+  padding: 0.875rem 0.5rem;
+  background-color: var(--md-settings-side-bg);
+}
+
+.settings-side h2 {
+  margin: 0;
+  padding: 0 0.625rem 0.625rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.settings-tabs button {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  padding: 0.4375rem 0.625rem;
+  border: 1px solid transparent;
+  border-width: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--md-settings-muted);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.settings-tabs button:hover,
+.settings-tabs button[aria-selected="true"] {
+  background-color: var(--md-settings-hover-bg);
+}
+
+.settings-tabs button[aria-selected="true"] {
+  color: var(--md-text);
+}
+
+.settings-tabs button[aria-selected="true"] .icon {
+  color: var(--md-accent);
+}
+
+/* The category's name, and Close beside it. */
+.settings-title {
+  grid-area: top;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0 3.625rem 0 1.5rem;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-close {
+  grid-area: top;
+  align-self: center;
+  justify-self: end;
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 1.875rem;
+  margin-right: 0.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--md-settings-muted);
+}
+
+.settings-close:hover {
+  background-color: var(--md-settings-hover-bg);
+  color: var(--md-text);
+}
+
+/* The settings: a row each, scrolling when they don't fit. */
+.settings-body {
+  grid-area: body;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 0 0 9px;
+}
+
+.settings-body > .settings-pane {
+  min-height: 100%;
+  padding: 0 1.5rem 1.25rem;
+  background-color: var(--md-settings-bg);
+}
+
+.setting-row {
+  display: flex;
+  /* In a narrow screen, a control goes under its name, at the right. */
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 3.75rem;
+  padding: 0.5625rem 0;
+  border-top: 1px solid var(--md-settings-divider);
+}
+
+.setting-row:first-child {
+  border-top: 0;
+}
+
+.setting-text {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.setting-name,
+.setting-help {
+  overflow-wrap: anywhere;
+}
+
+.setting-help {
+  margin: 0.0625rem 0 0;
+  color: var(--md-settings-muted);
+  font-size: 0.78125rem;
+  line-height: 1.4;
+}
+
+.setting-help:empty {
+  display: none;
+}
+
+/* Focus, always shown, in the accent. */
+.settings :is(button, [tabindex]):focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: 2px;
+}
+
+/* A choice of a few: joined buttons, the chosen one raised. */
+.setting-segments,
+.setting-switch {
+  display: flex;
+  flex: none;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background-color: var(--md-settings-control-bg);
+  color: var(--md-settings-muted);
+  font-size: 0.8125rem;
+}
+
+.setting-segments button {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  white-space: nowrap;
+}
+
+/* Off and On. */
+.setting-switch {
+  line-height: 1.25rem;
+}
+
+.setting-switch span {
+  padding: 0.1875rem 0.75rem;
+  border-radius: 5px;
+}
+
+.setting-segments button[aria-checked="true"],
+.setting-switch[aria-checked="false"] span:first-child,
+.setting-switch[aria-checked="true"] span:last-child {
+  background-color: var(--md-settings-control-on-bg);
+  color: var(--md-text);
+  box-shadow: 0 1px 2px var(--md-settings-control-shadow);
+}
+
+/* The text size: Reset while it isn't the default, then −, the size and +. */
+.setting-size {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.setting-steps {
+  display: flex;
+  align-items: center;
+  padding: 0.125rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background-color: var(--md-settings-control-bg);
+}
+
+.setting-steps button {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.625rem;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+}
+
+.setting-steps button:enabled:hover {
+  background-color: var(--md-settings-control-on-bg);
+}
+
+.setting-steps output {
+  min-width: 3.25rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.setting-reset {
+  padding: 0.125rem 0.5625rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: var(--md-settings-control-bg);
+  font-size: 0.78125rem;
+}
+
+/* A drop-down: the value, as wide as the widest, and a chevron. */
+.setting-select {
+  flex: none;
+}
+
+.setting-select > button {
+  position: relative;
+  display: block;
+  padding: 0.375rem 1.9375rem 0.375rem 0.6875rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background-color: var(--md-settings-control-bg);
+  font-size: 0.8125rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.setting-select-values {
+  display: grid;
+}
+
+.setting-select-values > * {
+  grid-area: 1 / 1;
+}
+
+.setting-select-values > [data-width]::before {
+  content: attr(data-width);
+  visibility: hidden;
+}
+
+/* 11 pixels from the edge, inside the border. */
+.setting-select > button > .icon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--md-settings-muted);
+}
+
+/*
+ * A drop-down's list, in the menus' style: 24-pixel rows, the one
+ * under the pointer or the keys in the selection's blue across the row,
+ * the chosen value ticked. Placed by src/SettingControls.tsx.
+ */
+.setting-list {
+  position: fixed;
+  z-index: 1;
+  min-width: max-content;
+  padding: 0.25rem 0;
+  overflow: auto;
+  border: 1px solid var(--md-settings-list-border);
+  border-radius: 8px;
+  background-color: var(--md-settings-list-bg);
+  color: var(--md-text);
+  box-shadow: 0 2px 8px var(--md-settings-list-shadow);
+  font-size: 0.8125rem;
+}
+
+/*
+ * An option has the list's background of its own: each is drawn apart
+ * from the list, which scrolls, and Chromium smooths its letters in
+ * colour only on a background drawn with them (see `.settings-pane`).
+ */
+.setting-list [role="option"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 1.5rem;
+  margin: 0 0.25rem;
+  padding: 0 1.625rem;
+  border: 1px solid transparent;
+  border-width: 0;
+  border-radius: 4px;
+  background-color: var(--md-settings-list-bg);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.setting-list [role="option"].active {
+  background-color: var(--md-settings-list-active-bg);
+  color: var(--md-settings-list-active-text);
+}
+
+.setting-list .icon {
+  position: absolute;
+  left: 7px;
+}
+
+/* A button: Check for updates, Install and restart. */
+.setting-button {
+  flex: none;
+  padding: 0.375rem 0.8125rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background-color: var(--md-settings-control-bg);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.settings :is(.setting-button, .setting-switch, .setting-steps button):is(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+  opacity: 0.45;
+}
+
+/*
+ * Updates (src/Settings.tsx, `Updates`): a version found has its
+ * notes after its row, in the text's colour, with their line breaks and
+ * long lines wrapped; however long, they scroll with the right side.
+ */
+.update-notes-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
+.update-notes {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * In a window narrower than about 760 pixels (47.5 em, so wider at a
+ * larger text size), as wide as it allows: the categories are a row
+ * across the top, under the title, with Close at the right, and wrap onto
+ * another row if they don't fit; the category's name, which its tab
+ * shows, isn't drawn again.
+ */
+@media (max-width: 47.499em) {
+  .settings {
+    width: calc(100vw - 1rem);
+    height: 25.625rem;
+  }
+
+  .settings[open] {
+    grid-template:
+      "side" auto
+      "body" minmax(0, 1fr)
+      / minmax(0, 1fr);
+  }
+
+  .settings-side {
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--md-settings-divider);
+    border-radius: 9px 9px 0 0;
+  }
+
+  .settings-side > .settings-pane {
+    padding: 0.75rem 0.5rem 0.5rem;
+  }
+
+  .settings-side h2 {
+    padding: 0 3.25rem 0.375rem 0.625rem;
+  }
+
+  .settings-tabs {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .settings-title {
+    display: none;
+  }
+
+  .settings-close {
+    grid-area: side;
+    align-self: start;
+    margin: 0.5rem 0.5rem 0 0;
+  }
+
+  .settings-body {
+    border-radius: 0 0 9px 9px;
+  }
+
+  .settings-body > .settings-pane {
+    padding: 0 1rem 1rem;
+  }
+}
+
+/*
+ * Windows' high contrast (forced colours): the system's colours, and its
+ * borders where the controls have them. What only a shade marks (the
+ * chosen category, choice and half of Off and On, and a list's active
+ * option) takes the system's highlight, so it still shows.
+ */
+@media (forced-colors: active) {
+  .settings-tabs button {
+    border-width: 1px;
+  }
+
+  .setting-list [role="option"] {
+    border-width: 1px;
+  }
+
+  .settings-tabs button[aria-selected="true"],
+  .setting-segments button[aria-checked="true"],
+  .setting-switch[aria-checked="false"] span:first-child,
+  .setting-switch[aria-checked="true"] span:last-child,
+  .setting-list [role="option"].active {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  .settings-tabs button[aria-selected="true"] .icon {
+    color: HighlightText;
+  }
+}
+
+/*
+ * The tab strip (src/TabBar.tsx): 38 pixels high in the frame's shade, with
+ * a line above it, under the title row, and one along its foot, which the
+ * active tab covers, so it joins the area below. The tabs, which scroll
+ * sideways when they don't fit, then New tab (+) after the last, and Export
+ * and Settings at the end, each a 34 by 30 pixel button in the strip's
+ * muted grey, with the frame's step and the text's colour under the
+ * pointer.
+ *
+ * A tab is its file's icon, its name, its folder if another tab has the
+ * name, and its close button, in a box of its own at the end. At least
+ * 164 pixels wide, with a hairline after it, and before the first. An
+ * inactive tab's text and icon are muted. The active tab has the editor's
+ * background, the text's colour, and a 2-pixel line in the accent across
+ * its whole width at its foot.
+ */
+.tab-strip {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  height: 38px;
+  border-top: 1px solid var(--md-frame-border);
+  border-bottom: 1px solid var(--md-frame-border);
+  background-color: var(--md-frame-bg);
+  color: var(--md-tab-text);
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: none;
+}
+
+/*
+ * The tabs, which scroll: over the line along the strip's foot as well,
+ * so the active tab can cover it, as the other tabs, a pixel shorter,
+ * don't.
+ */
+.tab-bar {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: flex-start;
+  min-width: 0;
+  margin-bottom: -1px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  /*
+   * As wide as its content, said outright: WebKit otherwise measures the
+   * tab bar a few pixels short of its tabs, and scrolls it.
+   */
+  width: max-content;
+  height: 36px;
+  min-width: 164px;
+  max-width: 18em;
+  border-right: 1px solid var(--md-frame-border);
+  color: var(--md-tab-text);
+}
+
+/*
+ * The line before the first tab: drawn inside its button, a pixel more
+ * padding there, so a press on it shows the tab, as everywhere else on the
+ * tab but the close button.
+ */
+.tab:first-child [role="tab"] {
+  padding-left: 13px;
+  box-shadow: inset 1px 0 0 var(--md-frame-border);
+}
+
+.tab[data-active="true"] {
+  height: 37px;
+  background-color: var(--md-tab-active-bg);
+  color: var(--md-tab-active-text);
+}
+
+.tab[data-active="true"]::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background-color: var(--md-accent);
+  content: "";
+}
+
+/*
+ * The tab's own button, which shows it: everything but the close button,
+ * so a press anywhere else on the tab shows it. 12 pixels before the icon,
+ * 8 between the icon, the name and the close button's box.
+ */
+.tab [role="tab"] {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.tab [role="tab"]:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: -2px;
+}
+
+.tab .tab-name,
+.tab .tab-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The folder, after a name another tab has too: smaller, muted, and it gives way first. */
+.tab .tab-folder {
+  flex-shrink: 1000;
+  color: var(--md-frame-muted);
+  font-size: 0.9em;
+}
+
+/*
+ * The file's icon, or in its place the marker of a file changed on disk or
+ * gone (`DiskMarker`): a box of the icon's size either way, so the
+ * names line up, and nothing in a tab is laid out by `data-disk`. The
+ * marker comes from the watcher's checks, not from the user, perhaps just
+ * before a click: a tab it widened would move the tabs after it under the
+ * pointer, and a name or close button it moved along would move the line
+ * between showing a tab and closing it. A filled diamond for changed, a
+ * ring struck through for gone, whose name is struck through too, each 12
+ * pixels in the icon's 16, in its own colour.
+ */
+.tab .tab-icon {
+  display: grid;
+  flex: none;
+  order: -1;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.tab .tab-icon .icon {
+  stroke-width: 1.9;
+}
+
+.tab .tab-disk {
+  display: flex;
+  width: 12px;
+  height: 12px;
+}
+
+.tab .tab-disk svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tab .tab-disk[data-disk="changed"] {
+  color: var(--md-tab-disk-changed);
+}
+
+.tab .tab-disk[data-disk="changed"] svg {
+  fill: currentcolor;
+}
+
+.tab .tab-disk[data-disk="gone"] {
+  color: var(--md-tab-disk-gone);
+}
+
+.tab .tab-disk[data-disk="gone"] svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.tab[data-disk="gone"] .tab-name {
+  text-decoration: line-through;
+}
+
+/*
+ * The close button, Lucide's cross, 14 pixels in a 20-pixel box, 8 pixels
+ * from the tab's end: in the tab's colour at 80% on the active tab and the
+ * tab under the pointer, and unseen on the others, keeping its place, so
+ * no tab changes width. Under the pointer the box has the frame's step.
+ */
+.tab .tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.tab .tab-close .icon {
+  opacity: 0;
+}
+
+.tab[data-active="true"] .tab-close .icon,
+.tab:hover .tab-close .icon,
+.tab .tab-close:focus-visible .icon {
+  opacity: 0.8;
+}
+
+.tab .tab-close:hover {
+  background-color: var(--md-frame-hover-bg);
+}
+
+.tab .tab-close:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: -2px;
+}
+
+/*
+ * The unsaved-changes dot, grey and 8 pixels across, in the close button's
+ * box: it shows in the button's place until the pointer is over the tab,
+ * or the button has the focus, and then the button does, as in VS Code
+ * and Notepad. Clicks go through it to the button.
+ */
+.tab .tab-modified {
+  position: absolute;
+  top: 50%;
+  /* The middle of the close button's box: its margin and half its width. */
+  right: 18px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--md-frame-muted);
+  pointer-events: none;
+  transform: translate(50%, -50%);
+}
+
+.tab[data-modified="true"]:not(:hover) .tab-close:not(:focus-visible) .icon {
+  opacity: 0;
+}
+
+.tab[data-modified="true"]:hover .tab-modified,
+.tab[data-modified="true"]:has(.tab-close:focus-visible) .tab-modified {
+  opacity: 0;
+}
+
+/*
+ * Dragging a tab (src/TabBar.tsx, useTabDrag()): it follows the pointer
+ * over the others, which slide out of its way.
+ */
+.tab-bar[data-dragging="true"] .tab {
+  transition: transform 0.15s ease;
+}
+
+.tab-bar[data-dragging="true"] .tab[data-dragged="true"] {
+  z-index: 1;
+  background-color: var(--md-tab-active-bg);
+  box-shadow: 0 2px 8px var(--md-menu-shadow);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar[data-dragging="true"] .tab {
+    transition: none;
+  }
+}
+
+/* The strip's buttons: New tab, Export and Settings. */
+.strip-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  margin: 4px 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--md-frame-muted);
+  font: inherit;
+}
+
+.strip-button .icon {
+  stroke-width: 1.9;
+}
+
+.strip-button:enabled:is(:hover, [aria-expanded="true"]) {
+  background-color: var(--md-frame-hover-bg);
+  color: var(--md-text);
+}
+
+.strip-button:disabled {
+  opacity: 0.45;
+}
+
+.strip-button:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: -2px;
+}
+
+.strip-space {
+  flex: 1;
+}
+
+/* Export's button and its menu, under it, at its right edge. */
+.tab-strip .export {
+  position: relative;
+  flex: none;
+}
+
+.tab-strip .export-menu {
+  right: 2px;
+  left: auto;
+  top: calc(100% - 1px);
+}
+
+.tab-strip .settings-button {
+  margin-right: 6px;
+}
+
+/*
+ * With no tab open, New tab is the strip's first button: 5 pixels from the
+ * window's edge, and 5 after it.
+ */
+.tab-strip > .tab-new:first-child {
+  margin-right: 5px;
+  margin-left: 5px;
+}
+
+/*
+ * The marker on Settings once a check has found an update
+ * (src/update.ts): a dot in the accent at the icon's top right corner,
+ * ringed in the frame's shade so it stands apart from the icon. Over the
+ * button, not beside it, so the strip's layout is the same with it or
+ * without.
+ */
+.tab-strip .update-marker {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--md-accent);
+  box-shadow: 0 0 0 2px var(--md-frame-bg);
+}
+
+/*
+ * Windows' high-contrast themes (forced colours) draw every background in
+ * the system's colours, which would take away what only a background
+ * shows: the menus' highlight, the active tab's underline, the unsaved
+ * dot and the update marker. Each is drawn in a system colour instead.
+ */
+@media (forced-colors: active) {
+  .menu-item:is(:focus, [aria-expanded="true"]),
+  .menubar-title[aria-expanded="true"] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  .tab[data-active="true"]::after,
+  .tab-strip .update-marker {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  .tab .tab-modified {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+
+/*
+ * The formatting toolbar (src/FormatBar.tsx): a row 44 pixels high between
+ * the tab bar and the editor, in the editor's colour, which the active
+ * tab's runs into. A 1-pixel line (chosen on 2026-12-10) runs along its
+ * foot, in the frame's line colour, as under the tab strip, so it reads
+ * apart from the text. The line is inside the 44 pixels, so the buttons and
+ * the text stay where they were. A hidden bar isn't drawn, so its line goes
+ * with it. Its buttons are centred, 2 pixels apart, in groups 18 pixels
+ * apart; a group never breaks, and in a window too narrow for one row the
+ * groups go onto another, so no button is ever cut off. Each button is an
+ * icon, Lucide's at 16 pixels in muted grey, in a 34 by 30 pixel box with
+ * 5-pixel corners; the Heading menu's is an H and its 12-pixel arrow, 46
+ * pixels wide. Under the pointer a button has a background and the text's
+ * colour; a pressed one, whose format is applied at the caret, has that
+ * background and its icon in the accent; one whose menu is open has that
+ * background; a disabled one is faded.
+ */
+.format-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 7px 6px 6px;
+  border-bottom: 1px solid var(--md-frame-border);
+  background-color: var(--md-format-bar-bg);
+  color: var(--md-format-icon);
+  font-size: 0.8125rem;
+  user-select: none;
+}
+
+.format-group {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+}
+
+.format-bar > .format-group > button,
+.format-bar .format-heading {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.format-bar .icon {
+  flex: none;
+  stroke-width: 1.9;
+}
+
+.format-bar .format-heading {
+  width: 46px;
+}
+
+.format-bar > .format-group > button:not([aria-disabled="true"]):hover,
+.format-bar .format-heading:not([aria-disabled="true"]):hover,
+.format-bar .format-heading[aria-expanded="true"] {
+  background-color: var(--md-format-button-hover-bg);
+  color: var(--md-text);
+}
+
+.format-bar button[aria-pressed="true"] {
+  background-color: var(--md-format-button-pressed-bg);
+  color: var(--md-format-button-pressed-text);
+}
+
+.format-bar > .format-group > button[aria-disabled="true"],
+.format-bar .format-heading[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.format-bar button:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: 2px;
+}
+
+.format-heading-menu {
+  position: relative;
+}
+
+/*
+ * The Heading menu, in the look of the window's menus ("The menus", above;
+ * VS Code's), in their colours: under its button, over the editor, 13-pixel
+ * text; a row 24 pixels high for each level, the whole row in the
+ * selection's blue with white text under the pointer or with the focus; a
+ * tick before the line's level, and its key after it, quieter but for the
+ * row in blue. Unlike theirs, its text and rows are in rem and em, so they
+ * grow with the browser's text size, as the settings screen's do.
+ */
+.format-menu {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 180px;
+  width: max-content;
+  padding: 4px 0;
+  border: 1px solid var(--md-window-menu-border);
+  border-radius: 8px;
+  background-color: var(--md-window-menu-bg);
+  color: var(--md-text);
+  /* Its shadow is `.format-menu::before` (with `.menu::before`, above). */
+  font-size: 0.8125rem;
+}
+
+.format-bar .format-level {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: calc(24em / 13);
+  margin: 0 4px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.format-bar .format-level:not([aria-disabled="true"]):is(:hover, :focus) {
+  background-color: var(--md-window-menu-selected-bg);
+  color: var(--md-window-menu-selected-text);
+  outline: none;
+}
+
+.format-bar .format-level[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.format-level-check {
+  position: absolute;
+  left: 7px;
+  display: inline-flex;
+}
+
+.format-level-name {
+  flex: 1;
+}
+
+.format-level-key {
+  margin-left: auto;
+  padding-left: 52px;
+  color: inherit;
+  font: inherit;
+  opacity: 0.7;
+}
+
+.format-bar .format-level:not([aria-disabled="true"]):is(:hover, :focus) .format-level-key {
+  opacity: 1;
+}
+
+/*
+ * Windows' high contrast: the system's colours, which take away the
+ * backgrounds that show a pressed button, an open menu's button and the
+ * row with the focus, so those are drawn in its highlight instead, under
+ * the pointer too, whose own background would otherwise show through.
+ */
+@media (forced-colors: active) {
+  .format-bar button[aria-pressed="true"],
+  .format-bar .format-heading[aria-expanded="true"],
+  .format-bar .format-level:not([aria-disabled="true"]):is(:hover, :focus) {
+    forced-color-adjust: none;
+    background-color: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  .format-menu {
+    border-color: CanvasText;
+  }
+}
+
+/*
+ * The notice above the editor (src/FileNotice.tsx): a bar across the
+ * window, not a dialog, with a stripe down its left side, amber for a file
+ * changed on disk and red for one moved or deleted. The message takes the
+ * room the buttons leave, and wraps; with too little room for both, the
+ * buttons go under it. Past 40% of the window's height, which only a very
+ * long file name reaches, the bar scrolls, so the editor stays in sight.
+ * It has the prompt's colours (above), the settings
+ * screen's, with a line under it in the screen's outline, 14-pixel text
+ * and the prompt's buttons; the stripe keeps the tab markers' colours.
+ */
+.file-notice {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  box-sizing: border-box;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--md-settings-border);
+  border-left: 4px solid var(--md-notice-changed);
+  background-color: var(--md-settings-bg);
+  color: var(--md-text);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.file-notice[data-disk="gone"] {
+  border-left-color: var(--md-notice-gone);
+}
+
+.file-notice-message {
+  flex: 1 1 20em;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

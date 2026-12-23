@@ -1,0 +1,7 @@
+# The save fixtures are byte-exact inputs: the tests compare raw
+# bytes. Git must not touch them: no line-ending conversion on checkout or
+# commit (a Windows checkout with core.autocrlf would rewrite
+# mixed-line-endings.md), and no whitespace rules.
+content/** -text -whitespace
+# Run by bash on Linux only.
+*.sh text eol=lf

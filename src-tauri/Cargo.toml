@@ -1,0 +1,161 @@
+[package]
+name = "anothermd"
+version = "0.1.0"
+description = "Typora-style markdown editor"
+authors = ["LNegus"]
+license = "GPL-3.0-or-later"
+edition = "2024"
+publish = false
+
+# Based on the create-tauri-app 4.7.5 react-ts template, minus the mobile
+# `[lib]` split (the app is for the desktop only) and tauri-plugin-opener.
+
+[lints.rust]
+# `bench_timings`: timings of this crate's own code that the benchmarks
+# run, as ignored tests kept with them outside src-tauri/ (src/main.rs).
+# Only `--cfg bench_timings` in RUSTFLAGS turns it on, never a feature, so
+# `--all-features` can't ask for files a copy without the benchmarks
+# lacks. Nothing it builds ships. Declared here so rustc expects the name.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(bench_timings)"] }
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.5", features = [] }
+tauri-plugin-dialog = "2.8.4"
+# Which images the open document links to, so the asset protocol serves
+# those and no others (src/main.rs, "Images"). The parser only:
+# no HTML renderer, no command-line tool.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+# The replies of `save_file` (a byte count, or why nothing was written) and
+# the recovery copies' offers (src/document.rs, src/recovery.rs). Already
+# built as Tauri's own dependency, derive included, so nothing new is
+# compiled.
+serde = { version = "1", features = ["derive"] }
+# Opening a link the user Ctrl+clicked in the system's browser or mail app
+# (src/links.rs, 'Opening'), from Rust only: the webview gets no
+# command or permission for it. MIT. On Windows, with this feature, it is
+# one call to ShellExecuteExW with the link as its file, rather than the
+# crate's default of PowerShell's Start-Process; on macOS `/usr/bin/open`,
+# and on Linux `xdg-open` and its fallbacks, each with the link as one
+# argument. New to the build: the crate itself and, on Linux, `is-wsl` and
+# `is-docker` (MIT), which tell it whether it runs under WSL. `dunce`,
+# `libc` and `once_cell`, which it also uses, are already built for
+# Tauri. Chosen over tauri-plugin-opener, which is built on this crate and
+# brings its commands, permissions and their build step besides.
+open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
+# The recent-files list's file, a JSON array of paths (src/recent.rs).
+# Already built as Tauri's own dependency, so nothing new is compiled.
+serde_json = "1"
+# Updates (src/update.rs): Tauri's own updater, used from Rust only.
+# The webview gets none of its commands or permissions. It asks the one
+# address in tauri.conf.json, downloads the installer, checks its minisign
+# signature against the public key there, and starts the NSIS installer.
+# Apache-2.0 OR MIT. Only `native-tls`, for https: on Windows that is
+# Schannel, the system's own TLS and certificate store, with no TLS code
+# of its own to compile or keep patched (rustls would add ring's C and
+# assembly besides). Not `zip`, which only unpacks Tauri 1's zipped
+# updates and Linux's AppImage archives, nor `system-proxy`, which reads
+# Windows' proxy settings from the registry: neither is needed for a
+# bare NSIS installer over https. New to the build on Windows: the plugin,
+# reqwest and hyper with their tower and futures crates, native-tls,
+# schannel, minisign-verify and tempfile (all MIT, Apache-2.0 or both).
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
+# Waiting for an update's check, download and close (src/update.rs): one
+# check's answer for every caller, and the time limits. Already built as
+# Tauri's, reqwest's and hyper's own dependency, at this version and with
+# these features, so nothing new is compiled.
+tokio = { version = "1.54.1", features = ["sync", "time"] }
+
+[dev-dependencies]
+# The updates' tests (src/update.rs) only; none of this ships. Tauri's
+# mock app, the one way to reach the updater plugin's own check, download
+# and signature check from a test: its updater is made only from an app
+# the plugin is registered with.
+tauri = { version = "2.12.5", features = ["test"] }
+# A throwaway key pair, made in the test, and the signatures of a stand-in
+# installer made with it, in the format the Tauri CLI signs with (the CLI
+# uses this crate; the plugin checks with minisign-verify, by the same
+# author). MIT. Never a real key: none is ever committed.
+minisign = "0.10.0"
+# Tauri's key and signature strings are base64 of minisign's own text.
+# Already built as the updater plugin's dependency, at this version.
+base64 = "0.23.1"
+
+[target.'cfg(unix)'.dependencies]
+# The O_NONBLOCK and O_NOCTTY flags, so that checking or reloading an open
+# document's file never waits on a pipe another program put in its place
+# (src/watch.rs, `open_to_read`). Their values differ between systems and
+# processors, so they come from here rather than being written out.
+# Already built on every Unix as a dependency of Tauri's own (tao, wry,
+# gtk), at this version, so nothing new is compiled.
+libc = "0.2.191"
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+# One app at a time: a second launch hands its command line and
+# working directory to the running app and exits, before the app's setup
+# reads anything (src/passed.rs, 'A second launch'). Tauri's official
+# plugin: a named mutex and a hidden window on Windows, a D-Bus name on
+# Linux. Not on macOS, where the OS already sends a running app its files
+# (`RunEvent::Opened`).
+tauri-plugin-single-instance = "2.5.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Spell check on Linux: WebKitGTK's web context, to turn its spell
+# checking on, which wry leaves off (src/spellcheck.rs). Tauri reaches the
+# webview (`with_webview`) but not that setting. Already built on Linux as
+# wry's and Tauri's own dependency, at this version and with this
+# feature, so nothing new is compiled.
+webkit2gtk = { version = "2.0.2", features = ["v2_40"] }
+
+[target.'cfg(windows)'.dependencies]
+# PDF export and Print… on Windows: WebView2's own print-to-PDF and
+# print dialog (src/pdf.rs), which Tauri reaches (`with_webview`) but
+# doesn't wrap. `webview2-com` has WebView2's interfaces and the handler
+# for the PDF's reply, and `windows` the stream the PDF comes back in
+# (`IStream`). Both are already built on Windows as wry's and Tauri's own
+# dependencies, at these versions and with this feature, so nothing new is
+# compiled.
+webview2-com = "0.39.1"
+# And the title bar (src/title_bar.rs): the window over the page's
+# Maximise button, for Windows 11's snap layouts, and the system menu.
+# Every feature below is one tao already builds `windows` with, at this
+# version, so nothing new is compiled.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# Whether this is Windows 11, which has snap layouts (src/title_bar.rs).
+# MIT or Apache-2.0. Already built on Windows as tao's own dependency, at
+# this version, so nothing new is compiled.
+windows-version = "0.1.7"
+# Which file a path names, so that a hard link to a tab's file counts as
+# that file (src/recent.rs, `file_key`): its 128-bit file id, from
+# GetFileInformationByHandleEx, which std doesn't give. Already built on
+# Windows as a dependency of Tauri's own (tokio, mio, rfd, muda and
+# others), at this version and with these features, so nothing new is
+# compiled. `windows` above would compile its file-system bindings anew.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Quitting from the Dock, Cmd+Q or a logout asks about unsaved changes:
+# the app delegate's applicationShouldTerminate:, which tao doesn't have
+# (src/unsaved.rs, "Quitting on macOS"). The Objective-C runtime only, no
+# framework crates, and already built on macOS as tao's, wry's and muda's
+# dependency, at this version, so nothing new is compiled.
+objc2 = "0.6.5"
+
+# https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
