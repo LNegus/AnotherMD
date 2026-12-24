@@ -1,6 +1,6 @@
 # Installing AnotherMD
 
-1. Go to the [Releases page](https://github.com/LNegus/AnotherMD/releases). Under the newest release's **Assets**, download `AnotherMD_X.Y.Z_x64-setup.exe`, where X.Y.Z is the version. The other files there are for the app's updates and the source code; you don't need them. (Until the first release is published, the page is empty, and the app can only be built from the source: see [CONTRIBUTING.md](../CONTRIBUTING.md).)
+1. Go to the [Releases page](https://github.com/LNegus/AnotherMD/releases). Under the newest release's **Assets**, download `AnotherMD_X.Y.Z_x64-setup.exe`, where X.Y.Z is the version. The other files there are for the app's updates and the source code; you don't need them.
 2. [Check the download](#checking-the-download): it takes a minute, and proves the file is the release's own.
 3. Run it. Windows may warn you first: see [If SmartScreen or Defender warns](#if-smartscreen-or-defender-warns). The installer shows the licence, then installs AnotherMD for you alone, with no administrator prompt, in `%LOCALAPPDATA%\AnotherMD`, and adds it to the Start menu and to Windows' installed apps. It needs Microsoft Edge WebView2, which Windows 11 includes and Windows 10 almost always has; if it's missing, the installer downloads it.
 4. Open a `.md` or `.markdown` file from File Explorer with **Open with > AnotherMD**. To have Markdown files always open in it, choose AnotherMD for them in Windows' **Settings > Apps > Default apps**. The installer never changes a default you chose.

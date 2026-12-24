@@ -6,10 +6,13 @@
 
 A Markdown editor that formats as you type.
 
+**[Download for Windows](https://github.com/LNegus/AnotherMD/releases/latest)**
+
+[![Latest release](https://img.shields.io/github/v/release/LNegus/AnotherMD)](https://github.com/LNegus/AnotherMD/releases)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 [![Windows Rust](https://github.com/LNegus/AnotherMD/actions/workflows/windows-rust.yml/badge.svg?branch=main)](https://github.com/LNegus/AnotherMD/actions/workflows/windows-rust.yml)
 
-[Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy) · [Contributing](#contributing-and-security)
+[Download](https://github.com/LNegus/AnotherMD/releases/latest) · [Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy) · [Contributing](#contributing-and-security)
 
 </div>
 
@@ -35,15 +38,13 @@ Everything it does, in full: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Install
 
-1. Download `AnotherMD_X.Y.Z_x64-setup.exe`, where X.Y.Z is the version, from the newest release's **Assets** on the [Releases page](https://github.com/LNegus/AnotherMD/releases).
+1. Download `AnotherMD_X.Y.Z_x64-setup.exe`, where X.Y.Z is the version, from the **Assets** of the [newest release](https://github.com/LNegus/AnotherMD/releases/latest).
 2. Run it. It installs AnotherMD for you alone, with no administrator prompt.
 3. Open a `.md` or `.markdown` file from File Explorer with **Open with > AnotherMD**.
 
 The installer isn't code-signed yet, so SmartScreen may say "Windows protected your PC" when you start it. Once you've [checked the download](docs/INSTALLING.md#checking-the-download), choose **More info**, then **Run anyway**.
 
 [docs/INSTALLING.md](docs/INSTALLING.md) has the rest: checking the download, what to do if Defender warns, updates, installing a version by hand, and uninstalling.
-
-Until 0.1.0 is published, the Releases page is empty, and the app can only be built from the source: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Keyboard shortcuts
 
