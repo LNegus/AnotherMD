@@ -41,6 +41,7 @@ let state: DocumentState = {
   label: "",
   modified: false,
   revertible: false,
+  closingTabs: false,
   status: "",
   statusSaid: 0,
   statusTip: null,

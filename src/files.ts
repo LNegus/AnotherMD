@@ -63,6 +63,10 @@ import type { Page } from "./export/page.ts";
  * src-tauri/src/pdf.rs. Both print the page the webview itself shows in
  * print, which src/export/print.ts fills with a tab's export first; call
  * them through that module, not from here. Neither sends a path.
+ *
+ * And Reveal in File Explorer: `revealDocument`, in
+ * src-tauri/src/reveal.rs. Rust shows a document's own file in its
+ * folder, by the document's id, on Windows.
  */
 
 /** A document Rust has added: by Open, or by New. */
@@ -827,6 +831,21 @@ export type Reloaded = { readonly text: string } | { readonly gone: string };
  */
 export function reloadDocument(id: number, alone: boolean): Promise<Reloaded> {
   return call<Reloaded>("reload_document", { openId: id, alone });
+}
+
+/**
+ * Reveal in File Explorer (the tab menu's): Rust opens the folder of
+ * document `id`'s file in File Explorer, with the file selected. The
+ * document is named by its id, never its path: Rust takes the path it
+ * holds. It opens nothing else, and reads, writes or changes no file.
+ * Resolves once the shell has been asked. Rejects, saying why, with
+ * nothing changed, if the document is untitled or has been closed, if its
+ * file isn't at its path any more (moved or deleted, or a folder in its
+ * place), or if the shell couldn't show it. Windows only: on macOS and
+ * Linux it rejects at once, and the tab menu doesn't offer it.
+ */
+export function revealDocument(id: number): Promise<void> {
+  return call<void>("reveal_document", { openId: id });
 }
 
 /** An image an export left as the document has it (`exportHtml`). */

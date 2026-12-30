@@ -1173,6 +1173,9 @@ mod tests {
             "allow-reopen-closed",
             "allow-resolve-recovery",
             "allow-restore-session",
+            // Reveal in File Explorer (reveal.rs): the shell shows a
+            // file, and the webview navigates nowhere.
+            "allow-reveal-document",
             "allow-save-file",
             "allow-save-file-as",
             "allow-set-modified",

@@ -11,6 +11,13 @@ import type { Page } from "@playwright/test";
 // reads, in the browser, are e2e/menuPaste.spec.ts's last test. Ctrl+V and
 // the right-click menu's Paste are the browser's, which reads no clipboard
 // through the page, so they aren't recorded.
+// And the writes the tab menu's Copy path and Copy file name make
+// (`writeClipboardForTabMenu`): `navigator.clipboard.writeText` and `write`
+// are replaced by ones that record the text and make it what a read gives.
+// A write is refused once, after `refuseWrite` is set, and, while
+// `holdWrites` is set, answers only once `releaseWrite()` lets it, each in
+// turn. Edit's Cut and Copy, and Ctrl+C, are the browser's own, through no
+// call of the page's, so they aren't recorded.
 
 export interface ClipboardModel {
   /** What a read gives. */
@@ -25,6 +32,16 @@ export interface ClipboardModel {
   release: () => void;
   /** Set: the next `readText` is refused with this message (NotAllowedError). */
   refuse: string | null;
+  /** Each write the page made: the text `writeText` was given, or `write` for a `write`. */
+  writes: string[];
+  /** Set: the next `writeText` is refused with this message (NotAllowedError). */
+  refuseWrite: string | null;
+  /** While set, each `writeText` answers only once `releaseWrite()` lets it. */
+  holdWrites: boolean;
+  /** The writes waiting for `releaseWrite()`. */
+  writesWaiting: number;
+  /** Let the first waiting write answer. */
+  releaseWrite: () => void;
 }
 
 declare global {
@@ -36,6 +53,7 @@ declare global {
 /** Put the model in place of the page's clipboard reads. Runs in the page. */
 export function clipboardModel() {
   const waiting: (() => void)[] = [];
+  const writesWaiting: (() => void)[] = [];
   const model: ClipboardModel = {
     text: "",
     reads: [],
@@ -47,6 +65,15 @@ export function clipboardModel() {
       go?.();
     },
     refuse: null,
+    writes: [],
+    refuseWrite: null,
+    holdWrites: false,
+    writesWaiting: 0,
+    releaseWrite: () => {
+      const go = writesWaiting.shift();
+      model.writesWaiting = writesWaiting.length;
+      go?.();
+    },
   };
   window.clipboardModel = model;
   const clipboard = navigator.clipboard;
@@ -68,6 +95,24 @@ export function clipboardModel() {
     model.reads.push("read");
     return Promise.reject(new DOMException("Not in the model", "NotAllowedError"));
   };
+  clipboard.writeText = (text: string) => {
+    model.writes.push(text);
+    const refused = model.refuseWrite;
+    model.refuseWrite = null;
+    const answer = () => {
+      if (refused !== null) throw new DOMException(refused, "NotAllowedError");
+      model.text = text;
+    };
+    if (!model.holdWrites) return Promise.resolve().then(answer);
+    return new Promise<void>((resolve) => {
+      writesWaiting.push(resolve);
+      model.writesWaiting = writesWaiting.length;
+    }).then(answer);
+  };
+  clipboard.write = () => {
+    model.writes.push("write");
+    return Promise.reject(new DOMException("Not in the model", "NotAllowedError"));
+  };
   const execCommand = document.execCommand.bind(document);
   document.execCommand = (command: string, showUI?: boolean, value?: string) => {
     if (command.toLowerCase() === "paste") model.reads.push("execCommand paste");
@@ -82,3 +127,7 @@ export const setClipboard = (page: Page, text: string) =>
 /** The reads the page has made. */
 export const clipboardReads = (page: Page) =>
   page.evaluate(() => window.clipboardModel.reads);
+
+/** The writes the page has made: each text written. */
+export const clipboardWrites = (page: Page) =>
+  page.evaluate(() => window.clipboardModel.writes);

@@ -76,6 +76,8 @@
 // only to the file it was taken of, by a number Rust gave the webview. It
 // also reads an open document's own file again, to check it for outside
 // changes or to reload it (watch.rs): no new kind of file becomes readable.
+// On Windows, Reveal in File Explorer shows a document's own file in its
+// folder, looked up here by the document's id (reveal.rs), and reads none.
 // The title is set from Rust too, so the webview has no window permission.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -121,6 +123,14 @@ pub(crate) const NO_FILE: &str = "the document is untitled: it has no file yet";
 /// document, and for a document with no file yet.
 pub(crate) const NOT_RELOADED: &str = "that document has been closed, so it wasn't reloaded";
 pub(crate) const NO_FILE_TO_RELOAD: &str = "the document is untitled: it has no file to reload";
+
+/// Reveal in File Explorer's refusals (reveal.rs, `reveal_document`): for
+/// an id that names no open document, and for a document with no file yet.
+/// Only Windows has the command's lookup.
+#[cfg(any(windows, test))]
+pub(crate) const NOT_SHOWN: &str = "that document has been closed, so it wasn't shown";
+#[cfg(any(windows, test))]
+pub(crate) const NO_FILE_TO_SHOW: &str = "the document is untitled: it has no file to show";
 
 /// One open document, which lives only on the Rust side.
 ///
@@ -699,6 +709,16 @@ impl Documents {
     #[cfg(test)]
     pub(crate) fn file_of(&self, id: u64) -> Result<&Path, String> {
         self.document(id)?.file()
+    }
+
+    /// The file of document `id`, for Reveal in File Explorer (reveal.rs):
+    /// the path Rust holds for it, which its tab's tooltip shows. Refuses
+    /// an id whose document has been closed, or that Rust never gave, and
+    /// an untitled document. Looks at nothing on disk, and changes nothing.
+    #[cfg(any(windows, test))]
+    pub(crate) fn file_to_show(&self, id: u64) -> Result<PathBuf, String> {
+        let document = self.open.get(&id).ok_or(NOT_SHOWN)?;
+        document.path.clone().ok_or_else(|| NO_FILE_TO_SHOW.into())
     }
 
     /// The open document, other than `except`, whose file is the one at

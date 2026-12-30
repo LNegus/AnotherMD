@@ -15,7 +15,9 @@ import { ExportMenu } from "./ExportMenu.tsx";
 import { Icon } from "./icons.tsx";
 import { toolTip } from "./keyNames.ts";
 import { settingsScreen } from "./Settings.tsx";
+import { MAC } from "./shortcuts.ts";
 import { folderHints } from "./tabFolders.ts";
+import { belowTab, isMenuKey, useTabMenu } from "./TabMenu.tsx";
 import { useUpdates } from "./update.ts";
 
 // The tab strip: a row under the title row (src/TitleRow.tsx), one tab per
@@ -43,7 +45,10 @@ import { useUpdates } from "./update.ts";
 // With the mouse: a click shows a tab and focuses its editor, a
 // middle-click closes it, as its close button does (and pastes nothing:
 // `onMiddleDown`), and a drag along the bar moves it (`useTabDrag()`). The wheel scrolls the bar sideways when
-// the tabs don't fit.
+// the tabs don't fit. A right-click anywhere on a tab opens its menu at the
+// pointer (src/TabMenu.tsx), and does nothing else: it shows no tab,
+// starts no drag, and leaves the focus where it was, as its press's
+// default is prevented. On macOS, Ctrl with a click is that right-click.
 //
 // The click that shows a tab is the main button pressed on it and let go on
 // it, not dragged, wherever on it the pointer is (`useTabDrag()`, its
@@ -58,7 +63,8 @@ import { useUpdates } from "./update.ts";
 // With the keyboard, the WAI-ARIA tabs pattern, with tabs shown by hand:
 // the bar is one stop in the Tab order, at the active tab; the arrow keys,
 // Home and End move the focus between the tabs; and Enter or Space shows
-// the focused one, leaving the focus on it. The app's shortcuts
+// the focused one, leaving the focus on it. Shift+F10 or the Menu key opens
+// the focused tab's menu, below it. The app's shortcuts
 // (src/shortcuts.ts) work from anywhere.
 //
 // The active tab is scrolled into view whenever it changes, and whenever
@@ -332,8 +338,10 @@ function useTabDrag(
 
   const onPointerDown = (key: number, e: ReactPointerEvent<HTMLElement>) => {
     const row = bar.current;
-    // The main button only, and not on the close button.
+    // The main button only, and not on the close button. Nor with Ctrl on
+    // macOS, where that is a right-click, which opens the tab's menu.
     if (e.button !== 0 || !e.isPrimary || press.current || !row) return;
+    if (MAC && e.ctrlKey) return;
     if ((e.target as Element).closest(".tab-close")) return;
     const pointerId = e.pointerId;
     const move = (e: PointerEvent) => {
@@ -477,6 +485,7 @@ export function TabBar({ controller }: { controller: DocumentController }) {
     settled,
     release,
   );
+  const tabMenu = useTabMenu(controller, bar);
 
   /** Scroll the bar just far enough to show the whole active tab. */
   const reveal = useCallback(() => {
@@ -544,8 +553,18 @@ export function TabBar({ controller }: { controller: DocumentController }) {
     window.addEventListener("paste", paste, true);
   };
 
-  /** The arrow keys, Home and End move the focus between the tabs. */
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+  /**
+   * The arrow keys, Home and End move the focus between the tabs, and
+   * Shift+F10 or the Menu key opens the menu of `key`'s tab, the one with
+   * the focus, below it.
+   */
+  const onKeyDown = (key: number, e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (isMenuKey(e.nativeEvent)) {
+      e.preventDefault();
+      const tab = e.currentTarget.closest(".tab");
+      if (tab) tabMenu.open(key, belowTab(tab));
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const all = [
       ...(bar.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []),
@@ -592,7 +611,11 @@ export function TabBar({ controller }: { controller: DocumentController }) {
                 onPointerDown={(e) => onPointerDown(tab.key, e)}
                 onMouseDown={(e) => {
                   if (e.button === 1) middle.current = tab.key;
+                  // The focus stays where it was, for the menu to give
+                  // back, and nothing is selected.
+                  if (e.button === 2) e.preventDefault();
                 }}
+                onContextMenu={(e) => tabMenu.onContextMenu(tab.key, e)}
                 onMouseUp={(e) => {
                   if (e.button !== 1) return;
                   const pressed = middle.current;
@@ -610,12 +633,13 @@ export function TabBar({ controller }: { controller: DocumentController }) {
                   // made), the focus stays on the tab. A press let go on the
                   // tab has shown it already (`release`), and its click goes
                   // nowhere.
-                  onClick={(e) =>
-                    e.detail === 0
-                      ? controller.show(tab.key)
-                      : controller.activate(tab.key)
-                  }
-                  onKeyDown={onKeyDown}
+                  onClick={(e) => {
+                    // A right-click, on macOS: the tab's menu.
+                    if (MAC && e.ctrlKey) return;
+                    if (e.detail === 0) controller.show(tab.key);
+                    else controller.activate(tab.key);
+                  }}
+                  onKeyDown={(e) => onKeyDown(tab.key, e)}
                 >
                   <span className="tab-name">{tab.name}</span>
                   {hint !== undefined && <span className="tab-folder">{hint}</span>}
@@ -647,6 +671,8 @@ export function TabBar({ controller }: { controller: DocumentController }) {
           })}
         </div>
       )}
+      {/* Outside the bar, which scrolls: fixed in the window. */}
+      {tabMenu.menu}
       <button
         type="button"
         className="strip-button tab-new"

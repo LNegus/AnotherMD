@@ -5,7 +5,8 @@ import { installRust } from "./rust.ts";
 
 // The letters in the window's pop-ups are smoothed as the text column's
 // are: in colour, ClearType's way on Windows, where they were seen smoothed
-// in grey, in the menus, the Heading list, Settings and the questions.
+// in grey, in the menus, the Heading list, Settings and the questions, and
+// in the tab menu, which shares the menus' look.
 //
 // Chromium (WebView2, on Windows) draws a pop-up over the editor on a
 // compositing layer of its own, as the editor's scroller is one once the
@@ -123,7 +124,7 @@ async function start(page: Page, browser: Browser, theme: string) {
 }
 
 for (const theme of ["light", "dark"] as const)
-  test(`${theme}: the letters in the menus, the Heading list, Settings and its lists, a question and the table menu are smoothed as the text column's are`, async ({
+  test(`${theme}: the letters in the menus, the Heading list, Settings and its lists, a question, the table menu and the tab menu are smoothed as the text column's are`, async ({
     page,
     browser,
   }) => {
@@ -170,6 +171,12 @@ for (const theme of ["light", "dark"] as const)
     await measure("the table menu", page.locator(".cm-table-menu"));
     await page.keyboard.press("Escape");
     await expect(page.locator(".cm-table-menu")).toHaveCount(0);
+
+    await page.locator(".tab-bar [role=tab]").first().click({ button: "right" });
+    await expect(page.locator(".tab-menu")).toBeVisible();
+    await measure("the tab menu", page.locator(".tab-menu"));
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".tab-menu")).toHaveCount(0);
 
     await page.locator(".cm-content:visible").getByText("Remember to bring").click();
     await page.keyboard.type(" Soon.");

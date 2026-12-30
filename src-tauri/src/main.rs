@@ -27,6 +27,7 @@ mod passed;
 mod pdf;
 mod recent;
 mod recovery;
+mod reveal;
 mod save;
 #[cfg(test)]
 mod save_fixtures;
@@ -169,6 +170,7 @@ fn main() {
             recent::clear_recent_files,
             recent::open_recent,
             recent::recent_files,
+            reveal::reveal_document,
             session::reopen_closed,
             session::restore_session,
             page::start_page,

@@ -32,6 +32,7 @@ import {
   resolveRecovery,
   type RestoredSession,
   restoreSession,
+  revealDocument,
   saveFile,
   saveFileAs,
   setModified,
@@ -106,6 +107,14 @@ import { Watcher } from "./watch.ts";
 // editors themselves. Until Rust has this side's channel, or if it
 // refuses it, Rust can't pass a request on, so it asks itself: Close
 // Without Saving, or Cancel.
+//
+// The tab menu's closes of several tabs (src/TabMenu.tsx, `closeTabs()`):
+// Close others, Close to the right, Close saved and Close all. Each closes
+// the tabs it names as it is picked, one at a time, left to right, each
+// exactly as its close button would, question and all, and stops at the
+// first tab that stays: Cancel, a save that fails or a cancelled Save As.
+// Nothing is dropped without that tab's own Don't Save. One runs at a
+// time; while it does, the menu's closes wait for it.
 //
 // Unsaved text, kept. Each tab's
 // unsaved text is kept in a copy in Rust's private folder
@@ -391,6 +400,11 @@ export interface DocumentState {
    */
   readonly revertible: boolean;
   /**
+   * Whether one of the tab menu's closes of several tabs is under way
+   * (`closeTabs()`): the menu's closes wait until it has finished.
+   */
+  readonly closingTabs: boolean;
+  /**
    * What the active tab's last action did, if it says: `Saved just now`
    * (SAVED), `Save failed: …`. With no tab, what the last action did.
    */
@@ -498,6 +512,21 @@ const MISSING =
 const CLOSE = "Close";
 /** Closing a tab, as the status line names it. */
 const CLOSE_TAB = "Closing the tab";
+
+/**
+ * Which tabs one of the tab menu's closes of several tabs closes
+ * (`DocumentController.closeTabs()`), from the tab clicked: every other
+ * tab, the tabs after it, every tab with nothing unsaved, or every tab.
+ */
+export type TabsToClose = "others" | "right" | "saved" | "all";
+
+/** Each of the tab menu's closes of several tabs, as the status line names it. */
+const CLOSE_TABS: Readonly<Record<TabsToClose, string>> = {
+  others: "Close others",
+  right: "Close to the right",
+  saved: "Close saved",
+  all: "Close all",
+};
 
 /**
  * Has Rust load the next document, or give back the one that has its file
@@ -801,6 +830,17 @@ export class DocumentController {
   /** Whether Rust has taken an answer to close the window, which is going. */
   private closing = false;
   /**
+   * Whether one of the tab menu's closes of several tabs is under way
+   * (`closeTabs()`).
+   */
+  private closingTabs = false;
+  /**
+   * How many times another tab has been made the active one by the user,
+   * or by an open: anything but a close's question showing its tab and
+   * `closeTabs()` itself, which leaves a tab chosen meanwhile shown.
+   */
+  private switched = 0;
+  /**
    * Whether this page has told Rust to close the window, and hasn't heard
    * otherwise: the page may be told it goes (`beforeunload`) before Rust's
    * reply comes, and then keeps nothing as it goes (`start()`). Every tab's
@@ -930,6 +970,7 @@ export class DocumentController {
     label: "",
     modified: false,
     revertible: false,
+    closingTabs: false,
     status: "",
     statusSaid: 0,
     statusTip: null,
@@ -1002,6 +1043,7 @@ export class DocumentController {
       label: active?.path === null ? this.nameOf(active) : (active?.label ?? ""),
       modified: active?.modified ?? false,
       revertible: active !== null && active.path !== null && active.modified,
+      closingTabs: this.closingTabs,
       status,
       statusSaid: active ? active.said : this.idleSaid,
       statusTip: tip?.status === status ? tip.tip : null,
@@ -1377,6 +1419,7 @@ export class DocumentController {
     }
     this.tabs.splice(at, 0, tab);
     this.active = tab;
+    this.switched += 1;
     this.idleStatus = "";
     this.publish();
     void this.reportTabs();
@@ -1648,21 +1691,118 @@ export class DocumentController {
     this.active?.editor.show({ focus: true });
   }
 
+  /**
+   * The tab menu's Reveal in File Explorer (src/TabMenu.tsx), for the tab
+   * `key` names, which needn't be the active one: Rust opens its file's
+   * folder in File Explorer with the file selected, named by the tab's
+   * document id, never its path (`revealDocument`). Nothing changes in the
+   * app, and one that works says nothing. One Rust refuses, as for a file
+   * moved or deleted since, says why in the status line, naming the tab,
+   * whichever tab is shown by then. An untitled tab has no file: nothing
+   * is asked.
+   */
+  async reveal(key: number): Promise<void> {
+    const tab = this.tabs.find((tab) => tab.key === key);
+    if (!tab || tab.path === null) return;
+    const name = this.nameOf(tab);
+    try {
+      await revealDocument(tab.id);
+    } catch (err) {
+      this.say(`Couldn't show ${name} in File Explorer: ${String(err)}`);
+    }
+  }
+
   /** Close the active tab, as `closeTab()` closes one. */
   async closeActiveTab(): Promise<void> {
     if (this.active) await this.closeTab(this.active.key);
   }
 
   /**
-   * Show `tab`, as it was when it was last shown, in place of the active
-   * tab, and tell Rust. With `focus`, its editor takes the focus.
+   * One of the tab menu's closes of several tabs (src/TabMenu.tsx), from
+   * the tab `key` names, the one clicked: every other tab (`others`), the
+   * tabs after it (`right`), every tab with nothing unsaved (`saved`), or
+   * every tab (`all`). A tab whose file has gone counts as unsaved
+   * (`Tab.lost`), so Close saved leaves it.
+   *
+   * The tabs it closes are those it names now, as it is picked, in their
+   * order then: a tab opened meanwhile is never closed. They close one at
+   * a time, left to right, each exactly as its close button closes it
+   * (`closeTabNow()`), with that close's steps, its questions and Rust's
+   * read of the file as it closes: a tab with unsaved changes is shown and
+   * asked about, Save, Don't Save or Cancel, and so is one whose file,
+   * Rust finds, no longer holds its text. Each waits for the one before to
+   * be over, Rust's close of its document included. A tab Close saved
+   * named that has unsaved changes by its turn stays, as it would have if
+   * it had had them as Close saved was picked.
+   *
+   * Cancel, a save that fails or a cancelled Save As stops it there: that
+   * tab stays shown, and it and the tabs not reached yet stay open, with
+   * their text, while the tabs closed already stay closed, each for Reopen
+   * closed tab to bring back. Its status line says why, as for one tab.
+   * Once every tab it named has gone, the active tab is the one that was
+   * active as it was picked, if that is still open, or else the one
+   * closing that tab alone would have left: the nearest still open to its
+   * right, or else to its left. That is the tab clicked, for Close others,
+   * and for Close to the right when it closed the active tab; with no tab
+   * left, the window shows its start page. A tab the user has shown
+   * meanwhile, or one opened meanwhile, stays shown instead. The editor of
+   * a tab made active here takes the focus, as after closing the active
+   * tab.
+   *
+   * One runs at a time (`closingTabs`, which the menu shows its closes
+   * disabled by): asked for while another is under way, it does nothing,
+   * so no two of them close the same tabs at once. Resolves once it has
+   * finished, or stopped.
    */
-  private activateTab(tab: Tab, focus: boolean) {
+  async closeTabs(key: number, which: TabsToClose): Promise<void> {
+    const clicked = this.tabs.find((tab) => tab.key === key);
+    if (!clicked || this.closingTabs) return;
+    const order = [...this.tabs];
+    const at = order.indexOf(clicked);
+    const named = order.filter((tab, index) => {
+      if (which === "others") return tab !== clicked;
+      if (which === "right") return index > at;
+      if (which === "saved") return !tab.modified;
+      return true;
+    });
+    if (named.length === 0) return;
+    const was = this.active;
+    const switched = this.switched;
+    this.closingTabs = true;
+    this.publish();
+    try {
+      for (const tab of named) {
+        // Closed meanwhile (its close button, say), or no longer saved.
+        if (tab.gone || (which === "saved" && tab.modified)) continue;
+        // It stays: Cancel, a failed save, a cancelled Save As, or the
+        // window is going. Shown, if it was asked about.
+        if (!(await this.closeTabNow(tab, CLOSE_TABS[which]))) return;
+      }
+      // A tab chosen meanwhile, or opened, stays shown.
+      if (this.switched !== switched) return;
+      const shown = this.active;
+      const next = was && !was.gone ? was : nearestOpen(order, was);
+      if (next && !next.gone)
+        this.activateTab(next, next !== shown || nothingFocused(), false);
+    } finally {
+      this.closingTabs = false;
+      this.publish();
+    }
+  }
+
+  /**
+   * Show `tab`, as it was when it was last shown, in place of the active
+   * tab, and tell Rust. With `focus`, its editor takes the focus. Unless
+   * `chosen` is false, as for a close's question, it counts as the user's
+   * choice (`switched`).
+   */
+  private activateTab(tab: Tab, focus: boolean, chosen = true) {
     if (tab.gone) return;
     const previous = this.active;
     if (previous !== tab) {
       previous?.editor.hide();
       this.active = tab;
+      if (chosen) this.switched += 1;
     }
     // Shows a hidden editor; on the shown one, only focuses it.
     tab.editor.show({ focus });
@@ -2034,7 +2174,7 @@ export class DocumentController {
         why !== null
           ? "and its text is still here"
           : "and the unsaved changes are still here";
-      this.activateTab(tab, false);
+      this.activateTab(tab, false, false);
       const choice = await askToSave(tab.id, this.numberOf(tab));
       if (choice !== "discard") {
         // A save writes what there is, and anything typed while it does
@@ -4035,7 +4175,34 @@ interface Written {
 function stopped(action: string): string {
   if (action === CLOSE) return "The window stays open";
   if (action === CLOSE_TAB) return "The tab stays open";
+  // One of the tab menu's closes of several tabs, stopped at this tab:
+  // every tab after it is one it hadn't reached, or one it doesn't close.
+  if (Object.values(CLOSE_TABS).includes(action))
+    return `${action} stopped here: this tab and the tabs after it stay open`;
   return `${action} didn't go ahead`;
+}
+
+/**
+ * Of `order`, the tabs as they were, the nearest still open to the right
+ * of `from`, or else to its left: the tab that closing `from` alone would
+ * leave active. Null if none of them is open.
+ */
+function nearestOpen(order: readonly Tab[], from: Tab | null): Tab | null {
+  const at = from ? order.indexOf(from) : -1;
+  return (
+    order.slice(at + 1).find((tab) => !tab.gone) ??
+    order
+      .slice(0, Math.max(at, 0))
+      .reverse()
+      .find((tab) => !tab.gone) ??
+    null
+  );
+}
+
+/** Whether nothing in the page has the focus. */
+function nothingFocused(): boolean {
+  const focused = document.activeElement;
+  return focused === null || focused === document.body;
 }
 
 /**

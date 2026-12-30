@@ -45,6 +45,11 @@ import type { Page } from "@playwright/test";
 // `show_system_menu`, recorded with where it was to open
 // (`systemMenus`). `maximiseLook()` is Rust's Maximise button on Windows
 // 11 telling the page how to draw its own (a `maximise` notice).
+// Reveal in File Explorer (src-tauri/src/reveal.rs), as on Windows:
+// `reveal_document` looks a document's file up by its id and refuses,
+// showing nothing, an untitled or closed document and a file not in
+// `files`; each call is recorded with the arguments it came with and what
+// it did (`reveals`), the path shown or the refusal.
 // Files passed to the app (src-tauri/src/passed.rs): `passed` holds those
 // waiting to be opened, in the order they came, starting with the file on
 // the command line the App starts with, which waits for the App to ask for
@@ -763,6 +768,11 @@ export interface RustModel {
   /** Where each `show_system_menu` was to open the system menu. */
   systemMenus: unknown[];
   /**
+   * Each `reveal_document`, with every argument it came with, and what it
+   * did: the path it showed in File Explorer, or the refusal.
+   */
+  reveals: { args: Record<string, unknown>; result: string }[];
+  /**
    * Rust's Maximise button on Windows 11 telling the page how to draw its
    * own (title_bar.rs): a `maximise` notice through the page's channel.
    */
@@ -1071,6 +1081,12 @@ export const NOT_RELOADED =
 export const NO_FILE_TO_RELOAD =
   "the document is untitled: it has no file to reload";
 
+/** Rust's refusal for Reveal in File Explorer of a document that isn't open (document.rs). */
+export const NOT_SHOWN = "that document has been closed, so it wasn't shown";
+
+/** Rust's refusal for Reveal in File Explorer of an untitled document. */
+export const NO_FILE_TO_SHOW = "the document is untitled: it has no file to show";
+
 /** Rust's refusal for an export of an untitled document's images (export.rs). */
 export const NO_FOLDER =
   "the document is untitled, so it has no folder to find the image in: save it first";
@@ -1208,6 +1224,8 @@ export async function installRust(
       noFile,
       notReloaded,
       noFileToReload,
+      notShown,
+      noFileToShow,
       noFolder,
       imageLimit,
       totalLimit,
@@ -1290,6 +1308,7 @@ export async function installRust(
         maximised: false,
         maximisedAsked: 0,
         systemMenus: [],
+        reveals: [],
         maximiseLook: () => {},
         requestClose: () => "here",
         // Passed::from_args: the command line's file is the first.
@@ -3689,6 +3708,27 @@ export async function installRust(
           await held("show_system_menu");
           return null;
         },
+        // reveal.rs's `reveal_document`, on Windows: the document's file,
+        // by its id, shown if it is there; nothing else is ever shown.
+        async reveal_document(args) {
+          const { openId } = args;
+          const record = (result: string) =>
+            rust.reveals.push({ args: { ...args }, result });
+          try {
+            if (typeof openId !== "number") refuse("missing required key openId");
+            const doc =
+              rust.documents.find((d) => d.id === openId) ?? refuse(notShown);
+            const path = doc.path ?? refuse(noFileToShow);
+            if (rust.files[path] === undefined)
+              refuse(`${path} was moved or deleted`);
+            record(path);
+          } catch (refusal) {
+            record(String(refusal));
+            throw refusal;
+          }
+          await held("reveal_document");
+          return null;
+        },
         async open_passed(args) {
           // An Option: missing is None, as null is.
           const request = args.request ?? null;
@@ -4607,6 +4647,8 @@ export async function installRust(
       noFile: NO_FILE,
       notReloaded: NOT_RELOADED,
       noFileToReload: NO_FILE_TO_RELOAD,
+      notShown: NOT_SHOWN,
+      noFileToShow: NO_FILE_TO_SHOW,
       noFolder: NO_FOLDER,
       imageLimit: IMAGE_LIMIT,
       totalLimit: TOTAL_LIMIT,

@@ -112,13 +112,18 @@ test("Ctrl+Tab, Ctrl+Shift+Tab and a click on a tab close the menu, and it doesn
   expect(errors).toEqual([]);
 });
 
-test("a right-click anywhere in the App but on a table is left to the webview", async ({ page }) => {
+test("a right-click anywhere in the App but on a table or a tab is left to the webview", async ({ page }) => {
   const errors = await startWithTable(page);
   await page.getByRole("button", { name: "New tab" }).click({ button: "right" });
+  // A tab has a menu of its own (src/TabMenu.tsx), not the table's.
   await tab(page, "B.md").click({ button: "right" });
+  await expect(page.locator(".tab-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".tab-menu")).toHaveCount(0);
   await page.locator(".cm-line").filter({ hasText: "After." }).click({ button: "right" });
   await expect(menu(page)).toHaveCount(0);
-  expect(await page.evaluate(() => window.contextMenus)).toEqual([false, false, false]);
+  expect(await page.evaluate(() => window.contextMenus)).toEqual([false, true, false]);
+  await expectTabs(page, ["[A.md]", "B.md"]);
   expect(errors).toEqual([]);
 });
 

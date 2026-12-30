@@ -257,8 +257,9 @@ body {
 }
 
 /*
- * The menus (src/MenuBar.tsx, and Export's, src/ExportMenu.tsx), as VS Code
- * draws them: a card with an 8-pixel radius and a soft shadow, 4 pixels
+ * The menus (src/MenuBar.tsx, Export's, src/ExportMenu.tsx, and a tab's,
+ * src/TabMenu.tsx), as VS Code draws them: a card with an 8-pixel radius
+ * and a soft shadow, 4 pixels
  * above and below its items, over the editor (whose own layers,
  * CodeMirror's gutters and tooltips, go up to 500). Each item is a 24-pixel
  * row, inset 4 pixels from the card's sides, with 26 pixels of room on its
@@ -1667,6 +1668,48 @@ body {
 
 .strip-space {
   flex: 1;
+}
+
+/*
+ * A tab's menu (src/TabMenu.tsx), drawn as the menus are: fixed in the
+ * window, at the point it opened at, which src/TabMenu.tsx moves so that
+ * it is whole in the window. It is never taller than the window
+ * (src/TabMenu.tsx, `placeAt()`), and in a window shorter than it, its
+ * items scroll inside its padding, in `.tab-menu-scroll`. The card itself
+ * doesn't scroll: a scrolling box clips what it holds, and the card's
+ * shadow (`.menu::before`) would be clipped away. Where it covers the
+ * title row, which on Windows is the window's caption, it is the page's
+ * (`no-drag`), as the row's own menus are, so that a click on an item
+ * there reaches it rather than dragging the window.
+ */
+.tab-strip .tab-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/*
+ * The box the items scroll in. Its background is drawn by the box inside
+ * it, which holds the items: Chromium smooths their letters in colour only
+ * on a background drawn inside the same scrolling box as they are (see
+ * `.menu::before` and `.prompt`). The card's rounded border reaches a
+ * little way into this box's corners, down its sides, so its corners are
+ * cut, 4 pixels across and 9 down: clear of the border, and of the items,
+ * which start 4 pixels in. A menu that fits is drawn as it was without
+ * this box, but for rounding, a level of 255 at most, near its corners.
+ */
+.tab-menu-scroll {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: 4px / 9px;
+}
+
+.tab-menu-items {
+  background-color: var(--md-window-menu-bg);
 }
 
 /* Export's button and its menu, under it, at its right edge. */

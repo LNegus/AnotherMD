@@ -1,9 +1,15 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { expect, test } from "@playwright/test";
-import { A, lines, openTab, start } from "./appTabs.ts";
-import { clipboardModel, clipboardReads, setClipboard } from "./clipboardModel.ts";
+import { A, B, lines, newTab, openTab, start, tab } from "./appTabs.ts";
+import {
+  clipboardModel,
+  clipboardReads,
+  clipboardWrites,
+  setClipboard,
+} from "./clipboardModel.ts";
 import { choose, menuItem, menuTitle, openMenus } from "./menus.ts";
+import { openTabMenu, pick, tabMenu, tabMenuItem } from "./tabMenu.ts";
 
 // The page reads the clipboard only for Edit > Paste (decided on
 // 2026-12-07). The app turns on the webview's clipboard access for Paste
@@ -17,6 +23,12 @@ import { choose, menuItem, menuTitle, openMenus } from "./menus.ts";
 // - in the running App, through the clipboard and execCommand (the model,
 //   e2e/clipboardModel.ts), after everything else that touches the
 //   clipboard or the menus.
+// The page also writes the clipboard, for the tab menu's Copy path and Copy
+// file name only (decided on 2026-12-29), in one function as well
+// (`writeClipboardForTabMenu`), and these tests fail if anything else calls
+// it: in the app's own code, read as text, and in the running App, where
+// nothing else writes through the clipboard, and those two items read
+// nothing.
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -37,7 +49,7 @@ function filesIn(dir: string, name: RegExp): string[] {
 const count = (text: string, pattern: RegExp) =>
   [...text.matchAll(new RegExp(pattern.source, "g"))].length;
 
-test("in the app's own code, only src/clipboard.ts reads the clipboard, and only Edit > Paste calls it", () => {
+test("in the app's own code, only src/clipboard.ts reads the clipboard, and only Edit > Paste calls it; it writes it only for Copy path and Copy file name", () => {
   const sources = filesIn(join(ROOT, "src"), /\.(ts|tsx)$/).map((path) => ({
     file: relative(ROOT, path),
     text: readFileSync(path, "utf8"),
@@ -48,9 +60,15 @@ test("in the app's own code, only src/clipboard.ts reads the clipboard, and only
   const reading = sources.filter(({ text }) => READS.test(text)).map(({ file }) => file);
   expect(reading).toEqual(["src/clipboard.ts"]);
   const own = sources.find(({ file }) => file === "src/clipboard.ts")!.text;
-  expect(count(own, /navigator\.clipboard/)).toBe(1);
+  // Twice: the read, and the tab menu's write, which reads nothing.
+  expect(count(own, /navigator\.clipboard/)).toBe(2);
+  expect(count(own, /navigator\.clipboard\.readText\(/)).toBe(1);
+  expect(count(own, /navigator\.clipboard\.writeText\(/)).toBe(1);
   expect(own).toMatch(
     /export function readClipboardForPaste\(\): Promise<string> \{\n\s*return navigator\.clipboard\.readText\(\);\n\}/,
+  );
+  expect(own).toMatch(
+    /export function writeClipboardForTabMenu\(text: string\): Promise<void> \{\n\s*return navigator\.clipboard\.writeText\(text\);\n\}/,
   );
 
   // Called from src/AppMenus.tsx alone: imported, and called once, in
@@ -68,6 +86,29 @@ test("in the app's own code, only src/clipboard.ts reads the clipboard, and only
   // the Paste item's.
   expect(count(menus, /(?<![.\w])paste\(/)).toBe(2);
   expect(menus).toMatch(/item\("Paste", \(\) => paste\(controller\), \{/);
+
+  // The writer: called from src/TabMenu.tsx alone, imported and called
+  // once, in `copy()`, which Copy path and Copy file name alone run.
+  const writing = sources
+    .filter(
+      ({ file, text }) => file !== "src/clipboard.ts" && text.includes("writeClipboardForTabMenu"),
+    )
+    .map(({ file }) => file);
+  expect(writing).toEqual(["src/TabMenu.tsx"]);
+  const tabMenu = sources.find(({ file }) => file === "src/TabMenu.tsx")!.text;
+  expect(count(tabMenu, /writeClipboardForTabMenu/)).toBe(2);
+  expect(tabMenu).toMatch(/import \{ writeClipboardForTabMenu \} from "\.\/clipboard\.ts";/);
+  const inCopy = /\nfunction copy\(controller: DocumentController, [^]*?\n\}\n/.exec(tabMenu);
+  expect(inCopy?.[0]).toContain("return writeClipboardForTabMenu(");
+  // `copy(` not after a `.` or a letter: its definition and two calls,
+  // the two items'.
+  expect(count(tabMenu, /(?<![.\w])copy\(/)).toBe(3);
+  expect(tabMenu).toMatch(
+    /label: "Copy path",\n\s*disabled: untitled,\n\s*run: \(\{ controller, tab \}\) => copy\(controller, tab, "path"\),/,
+  );
+  expect(tabMenu).toMatch(
+    /label: "Copy file name",\n\s*disabled: untitled,\n\s*run: \(\{ controller, tab \}\) => copy\(controller, tab, "name"\),/,
+  );
 });
 
 test("nothing the app ships reads the clipboard", () => {
@@ -149,8 +190,15 @@ test("in the running App, the clipboard is read once Edit > Paste is chosen, and
   await page.keyboard.press("Control+,");
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await page.keyboard.press("Escape");
+  // The tab menu, opened by the pointer and the keys, its items run
+  // through, and closed.
+  await openTabMenu(page, "A.md");
+  for (const key of ["ArrowDown", "ArrowDown", "End", "Home"]) await page.keyboard.press(key);
+  await page.keyboard.press("Escape");
+  await expect(tabMenu(page)).toHaveCount(0);
   await page.waitForTimeout(200);
   expect(await clipboardReads(page)).toEqual([]);
+  expect(await clipboardWrites(page)).toEqual([]);
 
   // Edit > Paste: one read.
   await lines(page).first().click();
@@ -158,5 +206,39 @@ test("in the running App, the clipboard is read once Edit > Paste is chosen, and
   await choose(page, "Edit", "Paste");
   await expect(lines(page).first()).toHaveText(/^from the clipboard /);
   expect(await clipboardReads(page)).toEqual(["readText"]);
+  expect(await clipboardWrites(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("in the running App, the clipboard is written by Copy path and Copy file name, and by nothing else, and neither reads it", async ({
+  page,
+}) => {
+  const errors = await start(page, { init: clipboardModel });
+  await openTab(page, A);
+  await openTab(page, B);
+  await newTab(page);
+  await setClipboard(page, "before");
+
+  // Every other item of the tab menu, on each tab, and the browser's own
+  // copy and cut: no write through the page.
+  await tab(page, "A.md").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  await choose(page, "Edit", "Copy");
+  await openTabMenu(page, "Untitled");
+  // An untitled tab's are greyed out: a click on them does nothing.
+  await tabMenuItem(page, "Copy path").click({ force: true });
+  await tabMenuItem(page, "Copy file name").click({ force: true });
+  await page.keyboard.press("Escape");
+  await pick(page, "Untitled", "Close");
+  await pick(page, "B.md", "Reopen closed tab");
+  await page.waitForTimeout(200);
+  expect(await clipboardWrites(page)).toEqual([]);
+
+  // Copy path and Copy file name: one write each, and no read.
+  await pick(page, "B.md", "Copy path");
+  await pick(page, "A.md", "Copy file name");
+  await expect.poll(() => clipboardWrites(page)).toEqual([B, "A.md"]);
+  expect(await clipboardReads(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

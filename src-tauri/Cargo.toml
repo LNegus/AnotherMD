@@ -1,6 +1,6 @@
 [package]
 name = "anothermd"
-version = "0.1.0"
+version = "0.1.1"
 description = "A Markdown editor that formats as you type."
 authors = ["LNegus"]
 license = "GPL-3.0-or-later"
@@ -138,11 +138,22 @@ windows = { version = "0.62.2", features = [
 windows-version = "0.1.7"
 # Which file a path names, so that a hard link to a tab's file counts as
 # that file (src/recent.rs, `file_key`): its 128-bit file id, from
-# GetFileInformationByHandleEx, which std doesn't give. Already built on
-# Windows as a dependency of Tauri's own (tokio, mio, rfd, muda and
-# others), at this version and with these features, so nothing new is
-# compiled. `windows` above would compile its file-system bindings anew.
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+# GetFileInformationByHandleEx, which std doesn't give. And Reveal in File
+# Explorer (src/reveal.rs): the shell's SHOpenFolderAndSelectItems, with
+# the item for the file from ILCreateFromPathW (`Win32_UI_Shell` and
+# `Win32_UI_Shell_Common`), and COM set up for the call
+# (`Win32_System_Com`). Already built on Windows as a dependency of
+# Tauri's own (tokio, mio, rfd, muda and others), at this version and with
+# these features (rfd's dialogs use all three of the shell's and COM's),
+# so nothing new is compiled. `windows` above would compile its
+# file-system and shell bindings anew.
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Quitting from the Dock, Cmd+Q or a logout asks about unsaved changes:

@@ -53,6 +53,11 @@ fn main() {
     // pointer or under the title bar, for Alt+Space and a right-click on
     // the window's buttons; it takes nothing else (title_bar.rs). Tauri has
     // no command for it.
+    // The tab menu's Reveal in File Explorer gets `allow-reveal-document`,
+    // to have Rust open the folder of the file a document has open, named
+    // by its id, never a path, in File Explorer with the file selected. It
+    // opens nothing else, starts no program and reads, writes or changes
+    // no file; on macOS and Linux it does nothing (reveal.rs).
     // One per line, in alphabetical order, as in main.rs.
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
@@ -79,6 +84,7 @@ fn main() {
             "reopen_closed",
             "resolve_recovery",
             "restore_session",
+            "reveal_document",
             "save_file",
             "save_file_as",
             "set_modified",

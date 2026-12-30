@@ -1,3 +1,6 @@
-The first release, for 64-bit Windows 10 and 11.
-A Markdown editor that formats as you type and shows the Markdown only where the cursor is, with tabs, find and replace, a formatting toolbar, and export to HTML and PDF.
-Unsaved text is kept as you type and comes back after a restart.
+Each tab now has a menu of its own. Right-click a tab, or press Shift+F10 or the Menu key with the focus on it.
+- Close the tab, the others, those to its right, the saved ones or all of them. Each asks about unsaved text, as closing one tab does.
+- Copy the file's path or its name.
+- Reveal in File Explorer: the file's folder opens with the file selected.
+- Revert to saved, and Reopen closed tab.
+Items that need a file are greyed out for an untitled tab.
